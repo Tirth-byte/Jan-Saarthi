@@ -1,6 +1,6 @@
 import { maxQuestion } from '../shared/assistant'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderOpen, Languages, Mic, Send, ShieldCheck, Square, Sprout, Trash2, Volume2, WifiOff } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderOpen, Languages, LoaderCircle, Mic, Send, ShieldCheck, Square, Sprout, Trash2, Volume2, WifiOff } from 'lucide-react'
 import { createCase, currentStep, fields, intake, newCase, requiredDocuments, route, transition } from '../shared/workflow'
 import type { Case, CaseAction, CreateCase, Field, Intake as Answers, Language, Step } from '../shared/workflow'
 import { advice, caseTitle, copy, early, explanation, local, questions, stepDetail, stepTitle } from './copy'
@@ -25,11 +25,12 @@ function initialLanguage(): Language {
   try { return localStorage.getItem(languageKey) === 'hi' ? 'hi' : 'gu' } catch { return 'gu' }
 }
 
-function VoiceButton({ label, active, onClick, large = false, disabled = false }: {
-  label: string; active: boolean; onClick: () => void; large?: boolean; disabled?: boolean
+function VoiceButton({ label, active, busy, onClick, large = false, disabled = false }: {
+  label: string; active: boolean; busy: boolean; onClick: () => void; large?: boolean; disabled?: boolean
 }) {
   return <button type="button" className={large ? 'mic-hero' : 'mic-small'} aria-label={label} onClick={onClick} disabled={disabled}>
-    {active ? <Square size={large ? 32 : 19} /> : <Mic size={large ? 37 : 21} strokeWidth={1.9} />}
+    {busy ? <LoaderCircle aria-hidden="true" className="work-spinner" size={large ? 36 : 21} />
+      : active ? <Square size={large ? 32 : 19} /> : <Mic size={large ? 37 : 21} strokeWidth={1.9} />}
   </button>
 }
 
@@ -56,6 +57,7 @@ export function App() {
   const speech = useSpeech(features)
   const assistant = useAssistant()
   const textInput = useRef<HTMLInputElement>(null)
+  const transcriptRegion = useRef<HTMLDivElement>(null)
   const languageInput = useRef<HTMLSelectElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const previousView = useRef<View>('home')
@@ -66,6 +68,10 @@ export function App() {
   const crop = record?.kind === 'crop' ? record : undefined
 
   useEffect(() => { voiceHandler.current = handle })
+
+  useEffect(() => {
+    if (transcript) transcriptRegion.current?.scrollIntoView({ block: 'nearest' })
+  }, [transcript])
 
   useEffect(() => {
     if (!online) return
@@ -393,6 +399,12 @@ export function App() {
         return
       }
     }
+    if (view === 'home' && command === 'hello') {
+      setNotice('')
+      assistant.welcome(raw.trim(), t('hello'), language)
+      speak(t('hello'))
+      return
+    }
     if (view === 'home' && features.questions && online && command !== 'help') {
       setNotice('')
       speech.stop()
@@ -430,7 +442,12 @@ export function App() {
   }
 
   const listening = ['listening', 'processing', 'micPreparing'].includes(speech.state)
-  const micLabel = t(speech.state === 'listening' && speech.source === 'sarvam' ? 'finishRecording' : listening ? 'stop' : 'tap')
+  const recording = speech.state === 'listening'
+  const sarvamRecording = recording && speech.source === 'sarvam'
+  const working = !!assistant.pending || ['micPreparing', 'processing', 'voicePreparing'].includes(speech.state)
+  const voiceStatus = assistant.pending ? 'aiThinking' : speech.state === 'ready' ? 'tap'
+    : speech.state === 'processing' && speech.source === 'sarvam' ? 'transcribing' : speech.state
+  const micLabel = t(assistant.pending ? 'aiThinking' : sarvamRecording ? 'finishRecording' : listening ? 'stop' : 'tap')
   const inlineAnswer = view === 'intake' && (field === 'state' || field === 'district') && proposed === undefined
   const shouldType = typing || inlineAnswer || (view === 'home' && !!assistant.result)
   const showStatus = store.status === 'saving' || store.status === 'pending' || store.status === 'conflict' || (store.status === 'syncError' && online)
@@ -442,12 +459,14 @@ export function App() {
     handle(text)
   }}>
     <input ref={textInput} aria-label={t('input')} placeholder={t('input')} value={text} onChange={event => setText(event.target.value)} maxLength={maxQuestion} required />
-    <button type="submit" aria-label={t('send')} className="button primary" disabled={!!assistant.pending}><Send size={19} /></button>
+    <button type="submit" aria-label={t('send')} className="button primary" disabled={!!assistant.pending}>
+      {assistant.pending ? <LoaderCircle className="work-spinner" size={19} /> : <Send size={19} />}
+    </button>
   </form>
 
-  const transcriptCard = transcript && <div className="transcript-card" role="group" aria-label={t('hearing')}>
+  const transcriptCard = transcript && <div ref={transcriptRegion} className="transcript-card" role="group" aria-label={t('hearing')}>
     <p className="hint">{t('hearing')}{transcript.detected === 'gu-IN' ? ' · ગુજરાતી' : transcript.detected === 'hi-IN' ? ' · हिन्दी' : ''}</p>
-    <p className="confirmed-value">{transcript.text}</p>
+    <p className="confirmed-value" aria-live="polite">{transcript.text}</p>
     <div className="button-row">
       <button className="button primary" onClick={() => {
         setTranscript(undefined)
@@ -488,17 +507,19 @@ export function App() {
         <section className="hero" aria-labelledby="home-title">
           <h1 ref={title} tabIndex={-1} id="home-title" lang="en">Your Voice. <span>Your Right.</span></h1>
           <p className="intro">{t('intro')}</p>
-          <div className="voice-hero">
+          <div className={recording ? 'voice-hero is-recording' : 'voice-hero'}>
             <svg className="soundwave" aria-hidden="true" viewBox="0 0 350 112" fill="none">
               {[...wave, ...wave.slice().reverse()].map((height, index) =>
                 <line key={index} x1={5 + index * 13.6} x2={5 + index * 13.6} y1={(112 - height) / 2} y2={(112 + height) / 2} />)}
             </svg>
-            <div className="mic-ring"><VoiceButton label={micLabel} large active={listening} onClick={() => mic()} disabled={!!assistant.pending} /></div>
+            <div className="mic-ring"><VoiceButton label={micLabel} large active={listening} busy={working} onClick={() => mic()} disabled={!!assistant.pending} /></div>
           </div>
-          <p className="voice-prompt" role="status">{t(speech.state === 'ready' ? 'tap' : speech.state)}</p>
+          <p className={recording ? 'voice-prompt recording-status' : 'voice-prompt'} role="status">
+            {recording && <span className="recording-dot" aria-hidden="true" />}{t(voiceStatus)}
+          </p>
           {providerStatus}
           {features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
-          {speech.state === 'listening' && speech.source === 'sarvam' && <p className="hint">{t('finishRecording')}</p>}
+          {sarvamRecording && <p className="hint">{t('tapToTranscribe')}</p>}
           <div className="home-voice-actions">
             <button className="text-button type-link" onClick={showTyping}>{t(assistant.result ? 'followUp' : 'typing')}</button>
             {(speech.state === 'speaking' || speech.state === 'voicePreparing') && <button className="text-button" onClick={speech.stop}>{t('stop')}</button>}
@@ -534,9 +555,11 @@ export function App() {
         </div>
 
         {view !== 'cases' && <div className="voice-panel">
-          <div className="voice-controls">
-            <VoiceButton label={micLabel} active={listening} onClick={() => mic()} />
-            <strong role="status">{t(speech.state === 'ready' ? 'tap' : speech.state)}</strong>
+          <div className={recording ? 'voice-controls is-recording' : 'voice-controls'}>
+            <VoiceButton label={micLabel} active={listening} busy={working} onClick={() => mic()} />
+            <strong className={recording ? 'recording-status' : undefined} role="status">
+              {recording && <span className="recording-dot" aria-hidden="true" />}{t(voiceStatus)}
+            </strong>
             {providerStatus}
             <div className="voice-tools">
               {(speech.state === 'speaking' || speech.state === 'voicePreparing') && <button className="text-button" onClick={speech.stop}><Square size={15} />{t('stop')}</button>}
@@ -545,7 +568,7 @@ export function App() {
             </div>
           </div>
           {features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
-          {speech.state === 'listening' && speech.source === 'sarvam' && <p className="hint">{t('finishRecording')}</p>}
+          {sarvamRecording && <p className="hint">{t('tapToTranscribe')}</p>}
           {!inlineAnswer && textForm}
           {transcriptCard}
           {browserOption}

@@ -3,13 +3,16 @@ import { copy } from '../src/copy'
 import { amount, due, fictionalNotice, guQuestion } from './provider-fixtures'
 
 const liveFixture = 'http://localhost:3180'
+const development = 'http://localhost:3181'
 
 test('microphone encodes a clip, shows the transcript, then asks Gemini and plays Sarvam audio', async ({ page, context }) => {
-  await context.grantPermissions(['microphone'], { origin: liveFixture })
-  await page.goto(liveFixture)
+  await context.grantPermissions(['microphone'], { origin: development })
+  await page.goto(development)
   await expect(page.getByText(copy.sarvamDisclosure[0])).toBeVisible()
   await page.getByRole('button', { name: copy.tap[0], exact: true }).click()
   await expect(page.getByText(copy.listening[0], { exact: true })).toBeVisible()
+  await expect(page.getByText(copy.tapToTranscribe[0], { exact: true })).toBeVisible()
+  await expect(page.locator('.voice-hero.is-recording')).toBeVisible()
   await page.waitForTimeout(1400)
   const transcription = page.waitForResponse(response => response.url().endsWith('/api/voice/transcribe'))
   await page.getByRole('button', { name: copy.finishRecording[0] }).click()
@@ -31,6 +34,39 @@ test('microphone encodes a clip, shows the transcript, then asks Gemini and play
   await input.fill('અને ઉપાડ?')
   await input.press('Enter')
   await expect(page.getByText('ઉપાડ એટલે ખાતામાંથી પૈસા કાઢવા.')).toBeVisible()
+})
+
+test('typed input shows processing, returns an answer through the dev proxy, and rejects foreign origins', async ({ page }) => {
+  await page.goto(development)
+  await expect(page.getByText(copy.sarvamDisclosure[0])).toBeVisible()
+  const denied = await page.request.post(development + '/api/ai/ask', {
+    headers: { Origin: 'https://example.test', 'X-Jan-Request': '1' },
+    data: { question: guQuestion, language: 'gu', history: [] },
+  })
+  expect(denied.status()).toBe(403)
+  expect(await denied.json()).toEqual({ error: 'bad_origin' })
+
+  await page.getByRole('button', { name: copy.typing[0] }).click()
+  const input = page.getByRole('textbox', { name: copy.input[0] })
+  await input.fill('hello')
+  await input.press('Enter')
+  await expect(page.getByText(copy.hello[0], { exact: true })).toBeVisible()
+
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/ai/ask', async request => {
+    await gate
+    await request.continue()
+  })
+  await input.fill(guQuestion)
+  await input.press('Enter')
+  try {
+    await expect(page.getByRole('status').filter({ hasText: copy.aiThinking[0] })).toBeVisible()
+    await expect(page.locator('.mic-hero .work-spinner')).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect(page.getByText('જમા એટલે ખાતામાં પૈસા મૂકવા.')).toBeVisible()
 })
 
 test('live document displays a new notice from the consented upload and preserves the separate sample', async ({ page }) => {

@@ -197,6 +197,25 @@ input::placeholder { color: var(--muted); }
 .home-voice-actions .type-link { margin-inline: 0; }
 .voice-provider { white-space: nowrap; }
 .mic-hero:disabled { opacity: .65; }
+.voice-prompt, .recording-status { display: flex; align-items: center; gap: 7px; }
+.voice-prompt { justify-content: center; }
+.recording-status { color: #9e2736; }
+.recording-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.is-recording .mic-hero, .is-recording .mic-small { background: #a52e40; }
+.is-recording .soundwave line {
+  stroke: #d47a89;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: listening-wave .85s ease-in-out infinite alternate;
+}
+.is-recording .soundwave line:nth-child(2n) { animation-delay: -.4s; }
+.is-recording .soundwave line:nth-child(3n) { animation-delay: -.65s; }
+.work-spinner { animation: voice-work .8s linear infinite; }
+@keyframes listening-wave { from { transform: scaleY(.4); } to { transform: scaleY(1.12); } }
+@keyframes voice-work { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .is-recording .soundwave line, .work-spinner { animation: none; }
+}
 .assistant-result { margin: 16px auto 0; text-align: left; max-width: 600px; }
 .assistant-result a, .document-extracted { overflow-wrap: anywhere; }
 .transcript-card { text-align: left; width: min(100%, 540px); margin: 10px auto 0; padding: 12px 14px; border: 1px solid #dce5f6; border-radius: 9px; background: #fff; }

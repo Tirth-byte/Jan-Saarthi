@@ -21,7 +21,7 @@ export const askInput = z.object({
 export type AskInput = z.infer<typeof askInput>
 
 export type Answer = {
-  kind: 'general' | 'verified' | 'referral'
+  kind: 'general' | 'verified' | 'referral' | 'welcome'
   text: string
   sources: { title: string; url: string }[]
   next?: 'crop'

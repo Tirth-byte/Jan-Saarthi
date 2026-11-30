@@ -60,7 +60,7 @@ export function LiveDocument({ language, online, cloudPlayback, t, speak }: {
       if (controller.signal.aborted) return
       const code = failure instanceof CloudError ? failure.code : ''
       setError(code === 'invalid_image' || code === 'request_too_large' ? 'docInvalid'
-        : code === 'rate_limited' || code === 'provider_busy' ? 'aiBusy' : 'aiFailed')
+        : ['rate_limited', 'provider_busy', 'provider_overloaded'].includes(code) ? 'aiBusy' : 'aiFailed')
     } finally {
       if (request.current === controller) {
         request.current = undefined

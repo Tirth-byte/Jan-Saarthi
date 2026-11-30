@@ -64,6 +64,8 @@ export function makeGemini(key: string, preferred = candidates[0]): Gemini {
         model: name,
         contents: [{ role: 'user', parts }],
         config: {
+          // A single retry for provider overload within the caller's deadline.
+          httpOptions: { retryOptions: { attempts: 2, initialDelay: 0.5, jitter: 0.25, httpStatusCodes: [503] } },
           abortSignal: signal,
           systemInstruction: instruction,
           responseMimeType: 'application/json',

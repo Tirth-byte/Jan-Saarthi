@@ -15,6 +15,7 @@ export function intent(text: string) {
   if (matches(text, /i don.t have|દસ્તાવેજ નથી|મારી પાસે.*નથી|નથી મારી પાસે|दस्तावेज़? नहीं|मेरे पास.*नहीं/u)) return 'missing'
   if (matches(text, /^(done|i.ve done this|i have done this|થઈ ગયું|કરી દીધું|हो गया|कर लिया)$/u)) return 'done'
   if (matches(text, /^(help me|help|મદદ કરો|મદદ|मदद करो|मदद करें)$/u)) return 'help'
+  if (matches(text, /^(hi|hey|hello|namaste|નમસ્તે|નમસ્કાર|હેલો|नमस्ते|नमस्कार|हेलो)$/u)) return 'hello'
   if (matches(text, /explain this|explain.*notice|પત્ર સમજાવો|દસ્તાવેજ બતાવો|पत्र समझा|नोटिस समझा|समझाओ/u)) return 'bank'
   if (matches(text, /crop|પાક|વરસાદ|फ़सल|फसल|बारिश|जलभराव/u)) return 'crop'
 }

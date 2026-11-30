@@ -19,5 +19,10 @@ export default defineConfig({
     },
   }],
   build: { outDir: clientDirectory },
-  server: { port: 3000, strictPort: true, proxy: { '/api': 'http://127.0.0.1:3001' } },
+  server: {
+    port: 3000,
+    strictPort: true,
+    // Express checks the browser Origin against Host for same-origin writes.
+    proxy: { '/api': { target: 'http://127.0.0.1:3001', changeOrigin: false } },
+  },
 })

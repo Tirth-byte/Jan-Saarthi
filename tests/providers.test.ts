@@ -12,6 +12,7 @@ function json(value: unknown, status = 200) {
 test('Gemini SDK verifies the configured model, selects a supported fallback and requests validated JSON', async t => {
   const calls: string[] = []
   let badResponse = false
+  let overloaded = true
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, options?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input)
     assert.equal(url.hostname, 'generativelanguage.googleapis.com')
@@ -30,6 +31,10 @@ test('Gemini SDK verifies the configured model, selects a supported fallback and
     const value = JSON.parse(body.contents[0].parts[0].text) as { question: string; responseLanguage: string }
     assert.equal(value.question, guQuestion)
     assert.match(value.responseLanguage, /Gujarati/)
+    if (overloaded) {
+      overloaded = false
+      return json({ error: { code: 503, message: 'Temporarily overloaded', status: 'UNAVAILABLE' } }, 503)
+    }
     return json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: badResponse
       ? '{"topic":"general","answer":123}' : '{"topic":"general","answer":"જમા એટલે ખાતામાં પૈસા ઉમેરવા."}' }] } }] })
   })
@@ -37,6 +42,7 @@ test('Gemini SDK verifies the configured model, selects a supported fallback and
   const input = { language: 'gu', question: guQuestion, history: [] } as const
   const answer = await gemini.ask({ ...input, history: [] }, AbortSignal.timeout(9000))
   assert.equal(answer.topic, 'general')
+  assert.equal(calls.filter(path => path.includes('generateContent')).length, 2)
   badResponse = true
   await assert.rejects(gemini.ask({ ...input, history: [] }, AbortSignal.timeout(9000)), { code: 'invalid_provider_response' })
   assert.equal(calls.filter(path => !path.includes('generateContent')).length, 2)

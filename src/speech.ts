@@ -260,8 +260,12 @@ export function useSpeech(onlineSpeech: { recognition: boolean; playback: boolea
         stop()
         const permission = error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name)
         const silent = error instanceof Error && error.message === 'silent_recording'
-        const noText = error instanceof CloudError && error.code === 'no_transcript'
-        setNotice(permission ? 'permission' : silent || noText ? 'voiceFailed' : 'voiceNetwork')
+        const code = error instanceof CloudError ? error.code : error instanceof Error ? error.name : ''
+        const failure: CopyKey = permission ? 'permission' : silent || code === 'no_transcript' ? 'voiceFailed'
+          : ['provider_timeout', 'TimeoutError'].includes(code) ? 'voiceTimeout'
+            : ['bad_origin', 'session_required'].includes(code) ? 'connectionRejected'
+              : ['rate_limited', 'provider_busy', 'provider_overloaded'].includes(code) ? 'aiBusy' : 'voiceNetwork'
+        setNotice(failure)
         setBrowserOption(!permission)
         fallback()
       }

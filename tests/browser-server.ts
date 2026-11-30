@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { createServer } from 'vite'
 import { makeApp } from '../server/app.js'
 import type { Providers } from '../server/assistant.js'
 import { openStore } from '../server/store.js'
@@ -30,3 +31,9 @@ for (const [port, providers] of [[3179, {}], [3180, fixture]] as const) {
   const store = openStore(':memory:')
   makeApp(store, resolve('dist/client'), providers).listen(port)
 }
+
+const development = await createServer({
+  cacheDir: 'node_modules/.vite-assistant-tests',
+  server: { port: 3181, proxy: { '/api': { target: 'http://127.0.0.1:3180' } } },
+})
+await development.listen()

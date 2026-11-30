@@ -128,8 +128,10 @@ export function assistantRoutes(store: ReturnType<typeof openStore>, ownerOf: (r
     } catch (error) {
       if (client.signal.aborted || res.writableEnded) return
       const { code } = providerError(error, signal)
-      const status = code === 'provider_timeout' ? 504 : code === 'provider_busy' ? 429 : code === 'no_transcript' ? 422 : 502
+      const status = code === 'provider_timeout' ? 504 : code === 'provider_overloaded' ? 503
+        : code === 'provider_busy' ? 429 : code === 'no_transcript' ? 422 : 502
       if (status === 429) res.set('Retry-After', '30')
+      if (status === 503) res.set('Retry-After', '5')
       res.status(status).json({ error: code })
     } finally {
       if (rejectAbort) signal.removeEventListener('abort', rejectAbort)
