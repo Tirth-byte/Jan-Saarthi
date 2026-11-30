@@ -1,82 +1,185 @@
+<div align="center">
+
+<img src="public/mark.svg" width="72" height="72" alt="Jan Saarthi mark" />
+
 # Jan Saarthi
 
 **Your Voice. Your Right.**
 
-Jan Saarthi is a Gujarati and Hindi voice-first prototype for the Scaler × Wispr Flow Build for Bharat Hackathon. It guides people through a reviewed crop-loss procedure. With optional provider keys, it also answers natural questions, reads uploaded document photos, and speaks in Gujarati and Hindi.
+A voice-first assistant for understanding everyday documents, public-service guidance, and the next step — in Gujarati and Hindi.
 
-## Start
+**Team ORIGIN** · Scaler × Wispr Flow · Build for Bharat Hackathon
 
-With Docker and Compose available, run the following from the project root and open [localhost:3000](http://localhost:3000).
+**[Explore the live app](https://jan-saarthi.onrender.com/)** · [Run with Docker](#run-locally) · [Explore the journeys](#experience-the-product)
 
-```sh
+</div>
+
+---
+
+## The idea
+
+A person should not need to be fluent in English, comfortable with complex forms, or confident navigating websites to understand an important document or a public-service process.
+
+**Jan Saarthi turns a spoken question into an understandable answer, a guided next step, and a case that can be resumed.** It is designed around clarity, language accessibility, and the ability to continue where you left off.
+
+> **Prototype, not an official government service.** Jan Saarthi offers information and guided preparation. It does not verify insurance coverage, establish eligibility, submit applications or claims, approve benefits, or issue official acknowledgments. Always confirm consequential details with the appropriate official authority.
+
+## What the prototype does
+
+| Experience | What the user can do | Works without provider keys? |
+| :--- | :--- | :---: |
+| **Gujarati + Hindi** | Switch language across the main experience | Yes |
+| **Reviewed questions** | Open source-linked demonstrations about common public-service and banking topics | Yes |
+| **Crop-loss guidance** | Follow a structured, conditional PMFBY-related journey with safe referrals | Yes |
+| **Bank notice explainer** | Understand a fictional example notice and its next step | Yes |
+| **My Cases** | Save with consent, resume, delete, and print a guide | Yes |
+| **Natural-language questions** | Ask open-ended questions and relevant follow-ups through Gemini | Gemini key |
+| **New document photographs** | Upload a photo with explicit consent for Gemini-based extraction and explanation | Gemini key |
+| **Speech transcription + playback** | Use Sarvam for Gujarati/Hindi speech input and spoken responses | Sarvam key |
+
+Browser speech recognition and installed browser voices are used as fallbacks where supported; they depend on the browser and device and do not guarantee offline recognition.
+
+## Experience the product
+
+### 01 — Ask in your language
+
+Open the **[live demo](https://jan-saarthi.onrender.com/)** and choose Gujarati or Hindi. Start with one of the built-in reviewed questions, or ask a new question when Gemini is configured.
+
+Example Gujarati question:
+
+> બેંકની પાસબુકમાં જમા અને ઉપાડ વચ્ચે શું ફરક છે?
+
+With Sarvam configured, the microphone records a short utterance for transcription, and the response can be read aloud. Typed questions remain available.
+
+### 02 — Follow a guided crop-loss journey
+
+Open the crop-loss example and answer the prompts about location, loss, and insurance status. The prototype provides condition-specific guidance and official-source referrals. It asks for consent before saving a case.
+
+Pause, refresh, and continue through **My Cases**. The print view summarizes the current step, remaining checklist, and references.
+
+**Important:** The PMFBY-related 72-hour reporting guidance applies only under the relevant policy conditions. Jan Saarthi cannot independently confirm a user's coverage or submit the report.
+
+### 03 — Understand a bank notice
+
+Open **Show Document** to explain the built-in fictional bank notice in Hindi. The example distinguishes the notice's purpose, amount, date, requested action, and where to verify it.
+
+With Gemini configured, **Explain my document** can instead process a new JPEG, PNG, or WebP photo after an explicit consent step. Do not use real sensitive banking documents for a public demo.
+
+### 04 — Resume without starting again
+
+Consent-based cases have versioned transitions and SQLite persistence. The application also includes a browser-side pending-operation queue and an offline-capable production app shell after a successful initial load.
+
+---
+
+## Run locally
+
+**The required first-run experience works without Gemini or Sarvam API keys.**
+
+Prerequisites: Docker with Docker Compose.
+
+```bash
+git clone https://github.com/Tirth-byte/Jan-Saarthi.git
+cd Jan-Saarthi
 docker compose up --build
 ```
 
-Compose keeps SQLite in the named `jan-data` volume. No API keys are required. Copy `.env.example` to `.env` if you need to set a different host port. Use the corresponding URL in `APP_ORIGIN` if you set an explicit origin.
+Open **http://localhost:3000**.
 
-For local development, use Node.js 24 and npm.
+Compose exposes the app on port **3000** and uses the named `jan-data` volume for SQLite. The homepage, reviewed demos, sample bank notice, and guided case journeys do not require provider credentials. AI-only controls report their unavailable state when their provider is not configured.
 
-```sh
+To optionally enable the providers, create a private local environment file:
+
+```bash
+cp .env.example .env
+```
+
+Then set `GEMINI_API_KEY` and/or `SARVAM_API_KEY` in `.env` and restart Compose. **Never commit `.env` or API credentials.**
+
+<details>
+<summary><strong>Local development without Docker</strong></summary>
+
+Requires Node.js 24 and npm.
+
+```bash
 npm ci
 npm run dev
 ```
 
-Vite serves the app on port 3000 and proxies API requests to Express on 3001. To serve the production bundle locally and test offline reloads, run `npm run build` followed by `NODE_ENV=production npm start`. Set `DB_PATH` to change the SQLite path and `PORT` to change the production listener. For HTTPS deployment behind a reverse proxy, set `APP_ORIGIN` to the public HTTPS origin, set `COOKIE_SECURE=true`, and mount a persistent volume for the SQLite directory.
+Vite serves the frontend on http://localhost:3000 and proxies API requests to Express on port 3001.
 
-On Render, Jan Saarthi also accepts the HTTPS origin provided by `RENDER_EXTERNAL_URL`. Set `APP_ORIGIN` if you serve the app through a custom domain. Configure the provider keys under the Render service’s **Environment** settings and keep `.env` local.
+To test the production build locally:
 
-## Enable Gemini and Sarvam
+```bash
+npm run build
+NODE_ENV=production npm start
+```
 
-Copy `.env.example` to `.env`, set `GEMINI_API_KEY` and `SARVAM_API_KEY` there, then restart the app. The Node server reads `.env` in local development, and Compose passes the named settings to the server process. Keep `.env` private. Either provider can be enabled independently, and the guided examples remain available with both keys empty.
+Use `PORT` to change the production port and `DB_PATH` to change the SQLite path.
 
-| Setting | Default | Purpose |
-| --- | --- | --- |
-| `GEMINI_MODEL` | `gemini-3.6-flash` | Multimodal questions and document extraction. The backend checks model access with the configured key before generation. If the requested model is missing or lacks generation support, it checks `gemini-3.8-flash` and `gemini-3.5-flash` as alternatives. |
-| `SARVAM_STT_MODEL` | `saaras:v3` | Code-mixed transcripts from short WAV recordings. Set `saaras:v4` to use Sarvam's newer model. |
-| `SARVAM_TTS_MODEL` | `bulbul:v4-flash` | Gujarati and Hindi WAV synthesis. |
-| `SARVAM_SPEAKER` | `kavya_hi_conversational` | Consistent speaker for both languages. Set a compatible speaker when changing the TTS model. |
-| `AI_DAILY_REQUEST_LIMIT` | `200` | Combined provider request cap for the SQLite database, reset at midnight UTC. |
+</details>
 
-The docs cover [Gemini model availability](https://ai.google.dev/gemini-api/docs/models), [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output), [Gemini image input](https://ai.google.dev/gemini-api/docs/image-understanding), [Sarvam transcription](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api), and [Sarvam voice synthesis](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api).
+## Architecture
 
-## Live demo
+```text
+React + TypeScript + Vite
+          |
+          v
+   Express API (Node 24)
+      /            \
+     v              v
+SQLite cases    Provider adapters
+and events       |         |
+             Gemini      Sarvam
+          Q&A, images   STT, TTS
+```
 
-Use **Demo questions** on the home screen for one-click, source-linked answers in Gujarati or Hindi. The list covers Aadhaar name updates, bank KYC, failed UPI payments, PM-Kisan payment status, and finding government schemes. These reviewed answers work without a Gemini key. The crop-loss and sample bank notice shortcuts open their guided workflows.
+| Layer | Responsibility |
+| :--- | :--- |
+| `src/` | React interfaces, language copy, recording, browser speech, cases, offline queue |
+| `shared/` | Schemas, reviewed guidance, source registry, deterministic workflows |
+| `server/app.ts` | Express routes, sessions, origin checks, case API |
+| `server/assistant.ts` | Provider access, request validation, quotas, grounded guidance and referrals |
+| `server/providers/` | Gemini SDK and Sarvam REST adapters |
+| `server/store.ts` | Session-scoped SQLite persistence and request metering |
+| `tests/` | Unit, API, provider-fixture, and browser journey tests |
 
-1. Choose Gujarati. Tap the microphone, allow access, say “બેંકની પાસબુકમાં જમા અને ઉપાડ વચ્ચે શું ફરક છે?”, and tap again to finish recording. Review the transcript, then send it. The answer card shows Gemini’s response. Sarvam reads it aloud when configured.
-2. Ask a follow-up such as “અને ઉપાડનું એક ઉદાહરણ?” or change the language to Hindi and ask “बैंक स्टेटमेंट में जमा और निकासी का क्या मतलब है?”
-3. In Hindi, open **Show Document**, then **Explain my document**. Photograph or upload a newly made fictional bank notice with your own amount, date, and requested action. Review the preview and consent to sending the photo. The results show the visible text, dates, amounts, requested actions, and a separate Hindi explanation. Try a blurry photo to see the retake flow.
-4. Return home and select the crop-loss example. Save a case with consent, refresh, resume, and print the Gujarati guide.
+The workflow and case APIs use version checks and idempotent operation IDs to make retries safer. The production app serves the built frontend and API from the same origin.
 
-## Try the guided examples without keys
+## Providers and configuration
 
-**Crop loss.** Leave Gujarati selected and tap the microphone. Say “વરસાદથી મારા પાકને નુકસાન થયું છે” or select the displayed example. Confirm the state, district, date, insurance status, and type of loss as prompted. For the insured demonstration, use hypothetical answers for a standing crop with local inundation and officially confirmed coverage. Unconfirmed coverage, post-harvest loss, and widespread loss lead to a local referral. The journey asks for consent before creating a case. Mark the three information groups as available. To test the spoken workflow, say “થઈ ગયું” and confirm with “હા”. The Report and Follow-up steps describe actions to perform outside Jan Saarthi. Pause the case, reload, and resume from **My Cases**. The print action opens a Gujarati guide with the current step, remaining checklist, and sources.
+Keys are **optional for starting the app** and required only for the corresponding live-provider features. Provider requests are made from the server; keys are never intended to be placed in client code.
 
-**Bank notice.** Open **Show Document** and select **Explain this notice**. The fictional notice and explanation show its purpose, amount, deadline, and requested action in Hindi. The understanding check asks where to verify the letter. Choose the official bank app or branch. You can decline saving or explicitly consent and resume the explanation from **My Cases**.
+| Environment variable | Example / default | Purpose |
+| :--- | :--- | :--- |
+| `GEMINI_API_KEY` | Empty by default | Enables Gemini questions and document analysis |
+| `GEMINI_MODEL` | `gemini-3.6-flash` | Preferred Gemini model; backend checks supported alternatives |
+| `SARVAM_API_KEY` | Empty by default | Enables Sarvam voice features |
+| `SARVAM_STT_MODEL` | `saaras:v3` | Speech-to-text |
+| `SARVAM_TTS_MODEL` | `bulbul:v4-flash` | Text-to-speech |
+| `SARVAM_SPEAKER` | `kavya_hi_conversational` | Voice choice |
+| `AI_DAILY_REQUEST_LIMIT` | `200` | Global daily paid-request cap |
+| `APP_ORIGIN` | The public origin, if configured | Accepted origin for API requests |
+| `COOKIE_SECURE` | `true` behind HTTPS | Secure session cookie setting |
 
-Common commands include “Repeat”, “Speak slowly”, “Go back”, “I've done this”, “I don't have that document”, “Continue my case”, “Print my guide”, and “Change language”. Gujarati and Hindi equivalents are available in the footer. You can type the same commands or use the on-screen controls.
+For Render, use the service's **Environment** settings for credentials, not files in Git. The app accepts Render's `RENDER_EXTERNAL_URL` origin, or an explicit `APP_ORIGIN` for a custom domain. Set `COOKIE_SECURE=true` when served over HTTPS.
 
-## Behavior and limits
+**Storage note:** Docker Compose uses a persistent named volume. A free cloud host without a persistent disk can lose SQLite cases across restarts or redeployments; the hosted demo is not a guarantee of durable records.
 
-- **Speech.** Use localhost or HTTPS and allow microphone access. The configured Sarvam path sends up to 20 seconds of mono 16 kHz WAV through the server. Recognition and playback fall back to supported browser APIs and installed voices. Mixed-language accuracy depends on the provider. Browser recognition may use its own speech service. Recording and generated audio are kept in memory during use.
-- **Questions.** Gemini sees the current question and up to three recent turns held in browser memory. The server owns verified PMFBY copy, source links, referrals, and workflow transitions. General explanations are labeled as such. Clear the conversation by leaving the home screen or changing languages.
-- **Official procedure.** The crop workflow covers the localized inundation reporting path described in PMFBY's 2023 guidelines. The 72-hour instruction is conditional on applicable coverage. The app asks users to confirm local coverage with their insurer or agriculture office. It does not retrieve policies, determine eligibility, submit or approve claims, or generate official acknowledgments. See [PMFBY Operational Guidelines, §21.5](https://pmfby.amnex.co.in/pmfby/pdf/operational_guidelines_pmfby.pdf#page=103) and the [official crop reporting portal](https://pmfby.gov.in/claimProcess).
-- **Documents.** Live photo analysis accepts JPEG, PNG, and WebP up to 5 MB, validates dimensions and signatures, and re-encodes the still image without metadata before sending it to Gemini. Only a consented photo is sent. Live photos and extracts are transient in the app. The separate crop photo preview remains local, and case storage keeps its readiness flag. Verify what a notice says with its purported issuer. Use redacted or fictional inputs for demonstrations and review [Google’s Gemini API terms](https://ai.google.dev/gemini-api/terms) before handling real sensitive documents.
-- **Storage.** The API scopes access to a browser session via an opaque HttpOnly cookie. Cases and their event histories are saved to SQLite after consent. A local browser cache and pending operation queue support offline progress. The offline app shell is available in the production build after the first successful online load. Clearing site data, losing the session cookie, or using another device can make existing cases inaccessible. The browser cookie expires after 90 days. Case deletion removes the case and its events on sync.
-- **Public access and costs.** The paid endpoints require a same-origin request and an anonymous browser session. SQLite tracks a 12-per-minute session limit, a 60-per-minute peer IP limit, and the daily cap. The app allows four in-flight provider operations per process and applies 16-second server deadlines. All visitors through a reverse proxy share its peer-IP bucket. Set provider billing limits and share the app over HTTPS for a public demo.
-- **Scope.** Live providers need internet access and valid credentials. Cases and built-in guidance still work with the offline app shell. Cross-device accounts, claim submission, authenticity checks, and offline speech recognition are outside the prototype.
+Provider documentation: [Gemini models](https://ai.google.dev/gemini-api/docs/models) · [Gemini image input](https://ai.google.dev/gemini-api/docs/image-understanding) · [Sarvam speech-to-text](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) · [Sarvam text-to-speech](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api)
 
-## Code layout
+## Safety and operating boundaries
 
-- `src/` holds the React screens, Gujarati and Hindi copy, browser speech adapter, intent matching, and sync queue.
-- `shared/workflow.ts` defines the input schemas, source registry, and versioned state transitions used by both client and server.
-- `server/providers/` implements the Gemini SDK and Sarvam REST adapters. `server/assistant.ts` validates paid requests, applies rate limits, and controls what can be presented as sourced advice.
-- `server/` implements the Express API and SQLite persistence. Case updates and events are written in one transaction. Operation IDs make retries idempotent, and version checks reject stale updates.
-- `tests/` covers model validation, session ownership, API persistence, and browser journeys against the production build.
+- **Guidance is not approval.** Official-sounding or high-stakes questions are constrained by reviewed information and referrals. Users must verify their circumstances with the relevant office, bank, or insurer.
+- **Document consent.** Live photo analysis requires explicit consent. Supported images are checked, normalized, and re-encoded without metadata before the provider request. Uploaded images and extracted text are not saved as case documents.
+- **Case privacy.** Case access is scoped to an anonymous browser session using an HttpOnly cookie. Clearing cookies or switching devices can make prior cases inaccessible.
+- **Provider limits.** Server-side rate limits, request caps, input validation, concurrency limits, and timeouts restrict paid requests. Provider access and accuracy remain dependent on third-party services.
+- **Not included.** Government integrations, real claim submissions, automatic entitlement decisions, cross-device accounts, authenticity guarantees, and offline AI speech recognition are outside this prototype.
 
-## Verification
+Sources for the demonstration's crop-loss guidance: [PMFBY Operational Guidelines, `21.5](https://pmfby.amnex.co.in/pmfby/pdf/operational_guidelines_pmfby.pdf#page=103) · [Official PMFBY claim process](https://pmfby.gov.in/claimProcess)
 
-```sh
+## Testing
+
+```bash
 npm run typecheck
 npm run lint
 npm run build
@@ -85,14 +188,22 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The default checks use mocks and never bill providers. They cover Gujarati and Hindi questions, follow-ups, new images, unreadable results, document prompt injection, consent, typed responses, request limits and timeouts, and the original crop, bank, and offline journeys.
+Tests use mocked providers by default, so they do not require or bill Gemini/Sarvam. An opt-in live-provider test is available when private credentials have been configured:
 
-Run this opt-in smoke suite with real keys configured to exercise the live adapters. It generates a new fictional bank notice with a random amount and date, and tests Gujarati and Hindi answers and speech. To test a human-recorded Gujarati utterance, also set `SARVAM_TEST_AUDIO_FILE` to the path of a short local WAV. Otherwise the test transcribes a Gujarati clip synthesized by Sarvam.
-
-```sh
+```bash
 npm run test:providers
 ```
 
-The live Gemini and Sarvam checks were skipped in the implementation environment because both keys were absent. Account access to the default Gemini model and actual provider output remain unverified there.
+The implementation report recorded passing type checks, lint, production build, 12 unit/API tests, and five Chromium journeys, plus a Linux ARM64 Docker Compose startup without keys. These are implementation-time results, not a claim of continuous production monitoring. Live-provider behavior should be checked separately using configured credentials and fictional test data.
 
-Implementation verification passed typecheck, lint, the production build, 12 unit and API tests, and five Chromium journeys. Docker Compose built and started on Linux ARM64 without keys, and a saved case survived a container restart.
+---
+
+<div align="center">
+
+**The right to access should not depend on the ability to read.**
+
+Jan Saarthi · **Team ORIGIN**
+
+[Launch the live demo](https://jan-saarthi.onrender.com/)
+
+</div>
