@@ -1,8 +1,9 @@
-import { ChevronRight, CircleHelp, Phone } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { fields, today } from '../shared/workflow'
 import type { Field, Intake as Answers, Language } from '../shared/workflow'
 import { advice, damageOptions, early, local, questions } from './copy'
+import { CropAdvisory, StepCount } from './Guide'
 import type { Translate } from './Guide'
 
 export function answerLabel(field: Field, value: string, language: Language, t: Translate) {
@@ -16,20 +17,23 @@ export function Intake({ field, answers, proposed, language, t, propose, confirm
   propose: (value: string) => void; confirm: () => void; correct: () => void; consent: (allowed: boolean) => void
   answerInput?: ReactNode
 }) {
+  const visibleFields = fields.filter(key => key !== 'notified' || (answers.insurance === 'yes' && answers.damage === 'local'))
+  const position = field ? visibleFields.indexOf(field) + 1 : 0
   return <>
-    <div className="callout"><CircleHelp size={20} /><div><p>{field ? local(language, early) : advice(answers as Answers, language)}</p>
-      <a href="tel:14447">{t('report')} <Phone size={14} /></a>
-    </div></div>
-    <section className="panel section-panel">
+    <CropAdvisory t={t} message={field ? local(language, early) : advice(answers as Answers, language)} />
+    <section className="panel section-panel workflow-card intake-card">
       {field ? <>
-        <div className="question-progress" aria-label={t('step')}>
-          {fields.filter(key => key !== 'notified' || (answers.insurance === 'yes' && answers.damage === 'local'))
-            .map((key, index, all) => <span key={key} className={index <= all.indexOf(field) ? 'filled' : ''} />)}
+        <div className="intake-progress">
+          <StepCount t={t} current={position} total={visibleFields.length} />
+          <div className="question-progress" aria-hidden="true">
+            {visibleFields.map((key, index) => <span key={key} className={index < position ? 'filled' : ''} />)}
+          </div>
         </div>
         <h2>{proposed === undefined ? local(language, questions[field]) : t('confirmAnswer')}</h2>
         {answerInput}
         {proposed !== undefined ? <>
-          <p className="confirmed-value">{answerLabel(field, proposed, language, t)}</p>
+          <div className="workflow-confirmation"><p className="confirmed-value">{answerLabel(field, proposed, language, t)}</p>
+            <p className="hint">{t('answerCheck')}</p></div>
           <div className="button-row">
             <button className="button primary" onClick={confirm}>{t('confirm')}<ChevronRight size={18} /></button>
             <button className="button secondary" onClick={correct}>{t('correct')}</button>

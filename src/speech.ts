@@ -279,6 +279,7 @@ export function useSpeech(onlineSpeech: { recognition: boolean; playback: boolea
       else stop()
     },
     clearNotice: () => { setNotice(undefined); setBrowserOption(false) },
+    clearReplay: () => { last.current = undefined },
     repeat(slow?: boolean) {
       if (slow) slower.current = true
       if (last.current) speak(last.current.text, last.current.language)

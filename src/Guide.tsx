@@ -8,6 +8,18 @@ import type { CopyKey } from './copy'
 export type Translate = (key: CopyKey) => string
 export type CropCase = Extract<Case, { kind: 'crop' }>
 
+export function CropAdvisory({ t, message }: { t: Translate; message: string }) {
+  return <aside className="workflow-advisory" aria-label={t('cropReporting')}>
+    <CircleHelp size={19} aria-hidden="true" />
+    <div><strong>{t('cropReporting')}</strong><p>{message}</p></div>
+    <a href="tel:14447"><Phone size={15} aria-hidden="true" />{t('report')}</a>
+  </aside>
+}
+
+export function StepCount({ t, current, total }: { t: Translate; current: number; total: number }) {
+  return <p className="workflow-step-count">{t('stepCount').replace('{current}', String(current)).replace('{total}', String(total))}</p>
+}
+
 function Photo({ t, onClear, onGuide }: { t: Translate; onClear: () => void; onGuide: () => void }) {
   const [preview, setPreview] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -84,17 +96,17 @@ export function Guide({ record, language, t, complete, update, pause, review, se
   const checklistReady = requiredDocuments.every(document => record.documents[document] === 'ready')
   const setDocument = (document: Document, status: 'ready' | 'missing') => update({ type: 'document', document, status })
   return <>
-    <div className="progress-strip" aria-label={t('step')}>
-      {stepsList.map((item, index) => <button key={item} type="button" aria-current={item === active ? 'step' : undefined}
-        className={record.completed.includes(item) ? 'complete' : item === active ? 'current' : ''}
-        disabled={item !== active && !record.completed.includes(item)} onClick={() => setReview(item === active ? undefined : item)}>
-        <span>{record.completed.includes(item) ? <Check size={15} /> : index + 1}</span>
-        <span>{local(language, stepTitle[item])}</span>
-      </button>)}
-    </div>
-    <div className="callout"><CircleHelp size={20} /><div><p>{advice(record.intake, language)}</p>
-      <a href="tel:14447">{t('report')} <Phone size={14} /></a></div></div>
-    <section className="panel section-panel">
+    <CropAdvisory t={t} message={advice(record.intake, language)} />
+    <section className="panel section-panel workflow-card">
+      {shown && <StepCount t={t} current={stepsList.indexOf(shown) + 1} total={stepsList.length} />}
+      <nav className="progress-strip" aria-label={t('step')}>
+        {stepsList.map((item, index) => <button key={item} type="button" aria-current={item === active ? 'step' : undefined}
+          className={record.completed.includes(item) ? 'complete' : item === active ? 'current' : ''}
+          disabled={item !== active && !record.completed.includes(item)} onClick={() => setReview(item === active ? undefined : item)}>
+          <span>{record.completed.includes(item) ? <Check size={15} /> : index + 1}</span>
+          <span>{local(language, stepTitle[item])}</span>
+        </button>)}
+      </nav>
       {shown ? <>
         <h2>{local(language, stepTitle[shown])}</h2>
         <p>{local(language, stepDetail[shown])}</p>

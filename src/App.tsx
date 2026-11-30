@@ -1,10 +1,10 @@
 import { maxQuestion } from '../shared/assistant'
 import { demoQuestions, reviewedAnswer } from '../shared/guidance'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderOpen, Languages, LoaderCircle, Mic, Send, ShieldCheck, Square, Sprout, Trash2, Volume2, WifiOff } from 'lucide-react'
+import { ArrowLeft, ChevronRight, CircleHelp, ClipboardList, FolderOpen, Keyboard, LoaderCircle, Mic, Moon, Send, ShieldCheck, Square, Sprout, Sun, Trash2, Volume2, WifiOff } from 'lucide-react'
 import { createCase, currentStep, fields, intake, newCase, requiredDocuments, route, transition } from '../shared/workflow'
 import type { Case, CaseAction, CreateCase, Field, Intake as Answers, Language, Step } from '../shared/workflow'
-import { advice, caseTitle, copy, early, explanation, local, questions, stepDetail, stepTitle } from './copy'
+import { advice, bankExplanation, caseTitle, copy, early, local, questions, stepDetail, stepTitle } from './copy'
 import type { CopyKey } from './copy'
 import { Bank } from './Bank'
 import type { BankPhase } from './Bank'
@@ -16,14 +16,20 @@ import { useSpeech } from './speech'
 import { capabilities, localCapabilities } from './cloud'
 import { AssistantAnswer, useAssistant } from './AssistantAnswer'
 import { LiveDocument } from './LiveDocument'
+import { LanguageDropdown } from './LanguageDropdown'
 
 type View = 'home' | 'cases' | 'intake' | 'guide' | 'bank' | 'document'
 type DoneConfirmation = { id: string; step: Step; version: number }
 const languageKey = 'jan-language'
+const themeKey = 'jan-theme'
 const wave = [8, 19, 35, 21, 55, 33, 73, 47, 92, 58, 43, 24, 12]
 
 function initialLanguage(): Language {
   try { return localStorage.getItem(languageKey) === 'hi' ? 'hi' : 'gu' } catch { return 'gu' }
+}
+
+function initialDarkMode() {
+  try { return localStorage.getItem(themeKey) === 'dark' } catch { return false }
 }
 
 function VoiceButton({ label, active, busy, onClick, large = false, disabled = false }: {
@@ -37,6 +43,7 @@ function VoiceButton({ label, active, busy, onClick, large = false, disabled = f
 
 export function App() {
   const [language, setLanguage] = useState(initialLanguage)
+  const [darkMode, setDarkMode] = useState(initialDarkMode)
   const [view, setView] = useState<View>('home')
   const [activeId, setActiveId] = useState<string>()
   const [temporary, setTemporary] = useState<Case>()
@@ -59,7 +66,7 @@ export function App() {
   const assistant = useAssistant()
   const textInput = useRef<HTMLInputElement>(null)
   const transcriptRegion = useRef<HTMLDivElement>(null)
-  const languageInput = useRef<HTMLSelectElement>(null)
+  const languageInput = useRef<HTMLButtonElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const previousView = useRef<View>('home')
   const voiceHandler = useRef<(text: string) => void>(() => {})
@@ -85,6 +92,12 @@ export function App() {
     document.documentElement.lang = language
     try { localStorage.setItem(languageKey, language) } catch { /* The language still applies to this page. */ }
   }, [language])
+
+  useEffect(() => {
+    const theme = darkMode ? 'dark' : 'light'
+    document.documentElement.dataset.theme = theme
+    try { localStorage.setItem(themeKey, theme) } catch { /* The theme still applies to this page. */ }
+  }, [darkMode])
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
@@ -158,13 +171,17 @@ export function App() {
     setBankPhase('sample')
     navigate('bank')
     if (explainImmediately) explainBank()
-    else speak(t('sampleOnly'))
+    else speak(t(features.documents ? 'bankIntro' : 'sampleOnly'))
   }
 
   function explainBank() {
     setBankPhase('check')
     setNotice('')
-    speak(`${explanation} ${copy.warning[1]} ${copy.check[1]}`, 'hi')
+    readBankCheck()
+  }
+
+  function readBankCheck(lang = language) {
+    speak(`${bankExplanation(lang)} ${local(lang, copy.check)}`, lang)
   }
 
   function checkBank(correct: boolean) {
@@ -173,8 +190,7 @@ export function App() {
       setBankPhase(activeId ? 'finished' : 'consent')
       speak(t(activeId ? 'bankFinished' : 'bankConsent'))
     } else {
-      setNotice(t('wrong'))
-      speak(copy.wrong[1], 'hi')
+      message('wrong')
     }
   }
 
@@ -293,6 +309,7 @@ export function App() {
   function setLang(next: Language) {
     speech.stop()
     speech.clearNotice()
+    if (next !== language) speech.clearReplay()
     setNotice('')
     setChoosingLanguage(false)
     setLanguage(next)
@@ -300,6 +317,11 @@ export function App() {
     assistant.reset()
     if (record && (view === 'bank' || view === 'guide') && record.language !== next) apply({ type: 'language', language: next })
     if (view === 'intake' && field) speak(local(next, proposed === undefined ? questions[field] : copy.confirmAnswer), next)
+    if (view === 'bank' && next !== language) {
+      if (bankPhase === 'check') readBankCheck(next)
+      else if (bankPhase === 'sample') speak(local(next, copy[features.documents ? 'bankIntro' : 'sampleOnly']), next)
+      else speak(local(next, copy[bankPhase === 'consent' ? 'bankConsent' : 'bankFinished']), next)
+    }
   }
 
   function print() {
@@ -391,7 +413,7 @@ export function App() {
       if (bankPhase === 'check') {
         const reply = understanding(raw)
         if (reply) checkBank(reply === 'correct')
-        else { setNotice(copy.check[1]); speak(copy.check[1], 'hi') }
+        else message('check')
         return
       }
       if (bankPhase === 'consent') {
@@ -436,7 +458,7 @@ export function App() {
     if (['listening', 'processing', 'micPreparing'].includes(speech.state)) { speech.interrupt(); return }
     setNotice('')
     setTranscript(undefined)
-    speech.listen(view === 'bank' && bankPhase === 'check' ? 'hi' : language, (heard, source, detected) => {
+    speech.listen(language, (heard, source, detected) => {
       if (source === 'sarvam' || (view === 'home' && features.questions)) setTranscript({ text: heard, detected })
       else voiceHandler.current(heard)
     }, showTyping, browserOnly)
@@ -464,6 +486,9 @@ export function App() {
   const hasAnswerCard = !!(assistant.result || assistant.pending || assistant.failure)
   const showStatus = store.status === 'saving' || store.status === 'pending' || store.status === 'conflict' || (store.status === 'syncError' && online)
   const pageTitle = view === 'cases' ? t('cases') : view === 'bank' ? t('bank') : view === 'document' ? t('liveDocument') : t('crop')
+  const workflowView = view === 'bank' || view === 'intake' || view === 'guide'
+  const bankFeedback = view === 'bank' && bankPhase === 'check' && notice === t('wrong') ? notice : undefined
+  const voiceFeedback = (bankFeedback ? '' : notice) || (speech.notice && t(speech.notice))
 
   const textForm = shouldType && <form className="text-form" onSubmit={event => {
     event.preventDefault()
@@ -476,9 +501,10 @@ export function App() {
     </button>
   </form>
 
+  const detectedLanguage = transcript?.detected === 'gu-IN' ? 'gu' : transcript?.detected === 'hi-IN' ? 'hi' : undefined
   const transcriptCard = transcript && <div ref={transcriptRegion} className="transcript-card" role="group" aria-label={t('hearing')}>
-    <p className="hint">{t('hearing')}{transcript.detected === 'gu-IN' ? ' · ગુજરાતી' : transcript.detected === 'hi-IN' ? ' · हिन्दी' : ''}</p>
-    <p className="confirmed-value" aria-live="polite">{transcript.text}</p>
+    <p className="hint">{t('hearing')}{detectedLanguage && ` · ${t(detectedLanguage === 'gu' ? 'detectedGujarati' : 'detectedHindi')}`}</p>
+    <p className="confirmed-value" aria-live="polite" lang={detectedLanguage}>{transcript.text}</p>
     <div className="button-row">
       <button className="button primary" onClick={() => {
         setTranscript(undefined)
@@ -507,32 +533,23 @@ export function App() {
           </button>
           <div className="header-tools">
             {!online && <span className="offline"><WifiOff size={16} />{t('offline')}</span>}
-            <div className="language-picker">
-              <label className="language"><Languages size={19} />
-                <select aria-label={t('language')} aria-describedby="languages-soon" ref={languageInput} value={language}
-                  onChange={event => setLang(event.target.value === 'hi' ? 'hi' : 'gu')}>
-                  <option value="gu" lang="gu">ગુજરાતી</option><option value="hi" lang="hi">हिन्दी</option>
-                  <optgroup label={t('languagesSoon')} disabled>
-                    <option value="en" lang="en">English</option>
-                    <option value="mr" lang="mr">मराठी</option>
-                    <option value="ta" lang="ta">தமிழ்</option>
-                    <option value="bn" lang="bn">বাংলা</option>
-                  </optgroup>
-                </select><ChevronDown size={16} className="language-chevron" />
-              </label>
-              <small id="languages-soon">{t('languagesSoon')}</small>
-            </div>
+            <button type="button" className="theme-toggle" aria-label={t('darkMode')} aria-pressed={darkMode}
+              title={t('darkMode')} onClick={() => setDarkMode(value => !value)}>
+              {darkMode ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+            </button>
+            <LanguageDropdown language={language} onChange={setLang} triggerRef={languageInput} />
           </div>
         </div>
       </header>
 
-      {view === 'home' ? <main className="home">
+      {view === 'home' ? <div className="home-surface"><main className="home">
         <section className="home-heading" aria-labelledby="home-title">
           <h1 ref={title} tabIndex={-1} id="home-title" lang="en">Your Voice. <span>Your Right.</span></h1>
           <p className="intro">{t('intro')}</p>
         </section>
-        <div className="home-conversation">
-          <div className="hero">
+        <div className={hasAnswerCard ? 'home-conversation home-conversation--answer' : 'home-conversation home-conversation--idle'}>
+          <section className="hero" aria-labelledby="home-voice-title">
+            <h2 id="home-voice-title">{t('voiceInteraction')}</h2>
             <div className={recording ? 'voice-hero is-recording' : 'voice-hero'}>
               <svg className="soundwave" aria-hidden="true" viewBox="0 0 350 112" fill="none">
                 {[...wave, ...wave.slice().reverse()].map((height, index) =>
@@ -557,17 +574,13 @@ export function App() {
             {transcriptCard}
             {browserOption}
             {(notice || speech.notice) && <p className="voice-feedback" role="status">{notice || (speech.notice && t(speech.notice))}</p>}
-          </div>
+          </section>
 
-          <div className="home-answer">
-            {hasAnswerCard ? <AssistantAnswer result={assistant.result} pending={assistant.pending} failure={assistant.failure}
+          {hasAnswerCard && <div className="home-answer">
+            <AssistantAnswer result={assistant.result} pending={assistant.pending} failure={assistant.failure}
               retryReady={assistant.retryReady} t={t} replay={() => speech.repeat()} slower={() => speech.repeat(true)} startCrop={startCrop}
               retry={question => void assistant.ask(question, language, speak)} />
-              : <section className="panel section-panel answer-empty">
-                <CircleHelp size={23} aria-hidden="true" />
-                <h2>{t('assistantTitle')}</h2><p>{t('answerEmpty')}</p>
-              </section>}
-          </div>
+          </div>}
           <section className="panel demo-panel" aria-labelledby="demo-title">
             <div className="demo-heading"><h2 id="demo-title">{t('demoQuestions')}</h2><p className="hint">{t('demoHint')}</p></div>
             <ul>{demoQuestions.map(({ topic, question }) => <li key={question.gu}>
@@ -578,7 +591,7 @@ export function App() {
             </li>)}</ul>
           </section>
         </div>
-        <div className="home-actions">
+        <nav className="home-actions" aria-label={t('homeActions')}>
           <button className="home-tile" onClick={openCases}>
             <span className="tile-icon"><FolderOpen size={23} /></span><span><strong>{t('cases')}</strong><small>{t('casesDetail')}</small></span><ChevronRight className="tile-arrow" size={19} />
           </button>
@@ -586,35 +599,39 @@ export function App() {
             <span className="tile-icon"><ClipboardList size={23} /></span><span><strong>{t('showDocument')}</strong><small>{t('documentDetail')}</small></span><ChevronRight className="tile-arrow" size={19} />
           </button>
           <button className="example" onClick={startCrop}>
-            <span className="tile-icon"><Sprout size={22} /></span><span><small>{t('try')}</small><strong>“{t('example')}”</strong></span><ChevronRight className="tile-arrow" size={19} />
+            <span className="tile-icon"><Sprout size={22} /></span><span><strong>{t('crop')}</strong><small>{t('example')}</small></span><ChevronRight className="tile-arrow" size={19} />
           </button>
-        </div>
-      </main> : <main className="workspace">
+        </nav>
+      </main></div> : <main className={workflowView ? 'workspace workflow-workspace' : 'workspace'}>
         <button className="text-button back" onClick={back}><ArrowLeft size={18} />{t('back')}</button>
         <div className="page-heading">
           <h1 tabIndex={-1} ref={title}>{pageTitle}</h1>
           {activeId && !showStatus && store.status === 'synced' && <span className="saved"><ShieldCheck size={16} />{t('synced')}</span>}
+          {workflowView && <p className="workflow-intro">{t(view === 'bank' ? 'bankIntro' : 'cropIntro')}</p>}
         </div>
 
-        {view !== 'cases' && <div className="voice-panel">
+        {view !== 'cases' && <div className="voice-panel" data-voice-state={speech.state}>
           <div className={recording ? 'voice-controls is-recording' : 'voice-controls'}>
             <VoiceButton label={micLabel} active={listening} busy={working} onClick={() => mic()} />
-            <strong className={recording ? 'recording-status' : undefined} role="status">
-              {recording && <span className="recording-dot" aria-hidden="true" />}{t(voiceStatus)}
-            </strong>
-            {providerStatus}
+            <div className="voice-state">
+              <strong className={recording ? 'recording-status' : undefined} role="status">
+                {recording && <span className="recording-dot" aria-hidden="true" />}{t(voiceStatus)}
+              </strong>
+              {providerStatus}
+              {workflowView && features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
+            </div>
             <div className="voice-tools">
-              {(speech.state === 'speaking' || speech.state === 'voicePreparing') && <button className="text-button" onClick={speech.stop}><Square size={15} />{t('stop')}</button>}
+              {playing && <button className="text-button" onClick={speech.stop}><Square size={15} />{t('stop')}</button>}
               <button className="text-button" onClick={() => speech.repeat()}><Volume2 size={17} />{t('repeat')}</button>
-              <button className="text-button" onClick={showTyping}>{t('typing')}</button>
+              <button className="text-button" onClick={showTyping}>{workflowView && <Keyboard size={17} />}{t('typing')}</button>
             </div>
           </div>
-          {features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
+          {!workflowView && features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
           {sarvamRecording && <p className="hint">{t('tapToTranscribe')}</p>}
           {!inlineAnswer && textForm}
           {transcriptCard}
           {browserOption}
-          {(notice || speech.notice) && <p className="hint inline-notice" role="status">{notice || (speech.notice && t(speech.notice))}</p>}
+          {voiceFeedback && <p className={workflowView ? 'inline-notice voice-feedback-message' : 'hint inline-notice'} role="status">{voiceFeedback}</p>}
         </div>}
 
         {showStatus && (activeId || view === 'cases') && <div className="sync-panel" role="status">
@@ -651,10 +668,11 @@ export function App() {
             pause={openCases} review={review} setReview={step => { setReview(step); setDone(undefined) }} missing={missing}
             speak={speak} saved={!!activeId} confirmation={done?.version === crop.version} requestPrint={print} />
           : <div className="panel section-panel"><p>{t('syncError')}</p><button className="button secondary" onClick={openCases}>{t('cases')}</button></div>)}
-        {view === 'bank' && features.documents && !activeId && <button className="button secondary" onClick={() => navigate('document')}>{t('liveDocument')}</button>}
         {view === 'document' && <LiveDocument key={language} language={language} online={online} cloudPlayback={features.playback} t={t} speak={speak} />}
-        {view === 'bank' && <Bank phase={bankPhase} t={t} explain={explainBank} answer={checkBank}
-          consent={allowed => consent(allowed, 'bank')} repeat={() => speak(`${explanation} ${copy.warning[1]}`, 'hi')} />}
+        {view === 'bank' && <Bank phase={bankPhase} language={language} t={t} explain={explainBank} answer={checkBank}
+          consent={allowed => consent(allowed, 'bank')} repeat={() => speak(bankExplanation(language))}
+          type={showTyping} liveAvailable={features.documents} feedback={bankFeedback}
+          upload={features.documents && !activeId ? () => navigate('document') : undefined} />}
       </main>}
 
       <footer className="footer">
