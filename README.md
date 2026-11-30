@@ -39,6 +39,8 @@ The docs cover [Gemini model availability](https://ai.google.dev/gemini-api/docs
 
 ## Live demo
 
+Use **Demo questions** on the home screen for one-click, source-linked answers in Gujarati or Hindi. The list covers Aadhaar name updates, bank KYC, failed UPI payments, PM-Kisan payment status, and finding government schemes. These reviewed answers work without a Gemini key. The crop-loss and sample bank notice shortcuts open their guided workflows.
+
 1. Choose Gujarati. Tap the microphone, allow access, say “બેંકની પાસબુકમાં જમા અને ઉપાડ વચ્ચે શું ફરક છે?”, and tap again to finish recording. Review the transcript, then send it. The answer card shows Gemini’s response. Sarvam reads it aloud when configured.
 2. Ask a follow-up such as “અને ઉપાડનું એક ઉદાહરણ?” or change the language to Hindi and ask “बैंक स्टेटमेंट में जमा और निकासी का क्या मतलब है?”
 3. In Hindi, open **Show Document**, then **Explain my document**. Photograph or upload a newly made fictional bank notice with your own amount, date, and requested action. Review the preview and consent to sending the photo. The results show the visible text, dates, amounts, requested actions, and a separate Hindi explanation. Try a blurry photo to see the retake flow.

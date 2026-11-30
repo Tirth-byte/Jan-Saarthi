@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { copy } from '../src/copy'
+import { demoQuestions } from '../shared/guidance'
 import { amount, due, fictionalNotice, guQuestion } from './provider-fixtures'
 
 const liveFixture = 'http://localhost:3180'
@@ -37,6 +38,7 @@ test('microphone encodes a clip, shows the transcript, then asks Gemini and play
 })
 
 test('typed input shows processing, returns an answer through the dev proxy, and rejects foreign origins', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto(development)
   await expect(page.getByText(copy.sarvamDisclosure[0])).toBeVisible()
   const denied = await page.request.post(development + '/api/ai/ask', {
@@ -67,6 +69,14 @@ test('typed input shows processing, returns an answer through the dev proxy, and
     release()
   }
   await expect(page.getByText('જમા એટલે ખાતામાં પૈસા મૂકવા.')).toBeVisible()
+  await expect(page.getByRole('region', { name: copy.assistantTitle[0] })).toBeInViewport({ ratio: 1 })
+  await expect(input).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: new RegExp(copy.try[0]) })).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(720)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('region', { name: copy.assistantTitle[0] })).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })
 
 test('live document displays a new notice from the consented upload and preserves the separate sample', async ({ page }) => {
@@ -93,4 +103,24 @@ test('live document displays a new notice from the consented upload and preserve
   await expect(page.getByText(copy.warning[1])).toBeVisible()
   const cases = await (await page.request.get(liveFixture + '/api/cases')).json()
   expect(cases.cases).toHaveLength(0)
+})
+
+test('Gujarati and Hindi judge demos show official guidance without a provider request', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  let paidQuestions = 0
+  page.on('request', request => { if (request.url().endsWith('/api/ai/ask')) paidQuestions += 1 })
+  const languages = page.getByRole('combobox')
+  await expect(page.getByText(copy.languagesSoon[0], { exact: true }).last()).toBeVisible()
+  await expect(page.locator('optgroup[disabled] option').first()).toHaveText('English')
+  const demos = page.getByRole('region', { name: copy.demoQuestions[0] })
+  await demos.getByRole('button', { name: new RegExp(demoQuestions[0].question.gu.slice(0, -1)) }).click()
+  await expect(page.getByRole('heading', { name: copy.verifiedAnswer[0] })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'UIDAI · Aadhaar app FAQs' })).toBeInViewport({ ratio: 1 })
+  await expect(demos).toBeInViewport({ ratio: 1 })
+  await languages.selectOption('hi')
+  await page.getByRole('region', { name: copy.demoQuestions[1] }).getByRole('button', { name: /KYC/ }).click()
+  await expect(page.getByRole('link', { name: 'RBI · KYC FAQs' })).toBeVisible()
+  await expect(page.getByText(/बैंक आपकी पहचान/)).toBeVisible()
+  expect(paidQuestions).toBe(0)
 })

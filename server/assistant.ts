@@ -3,6 +3,7 @@ import type { Request, RequestHandler, Response } from 'express'
 import { askInput, documentResult, imageTypes, maxAudioBytes, maxImageBytes, speakInput, transcriptResult } from '../shared/assistant.js'
 import type { Answer, AskInput, DocumentResult } from '../shared/assistant.js'
 import { localizedLossReporting } from '../shared/procedure.js'
+import { guidedReferral, reviewedAnswer } from '../shared/guidance.js'
 import { language, sources } from '../shared/workflow.js'
 import type { Language } from '../shared/workflow.js'
 import { documentImage, isRecording } from './media.js'
@@ -32,7 +33,8 @@ export function configuredProviders(): Providers {
   }
 }
 
-const officialLanguage = /government|yojana|pmfby|eligib|beneficiar|deadline|\b(?:official|helpline|scheme|approve[ds]?|approval|subsidy|apply|mandatory)\b|સરકાર|યોજના|પાત્રતા|સત્તાવાર|સમયમર્યાદા|मंत्रालय|सरकार|योजना|पात्रता|समय.?सीमा|आधिकारिक|सब्सिडी|हेल्पलाइन/iu
+const regulatedSubject = /government|yojana|pmfby|\bscheme\b|\blaw\b|\brbi\b|aadhaar|passport|subsidy|સરકાર|યોજના|સબસિડી|આધાર|પાસપોર્ટ|मंत्रालय|सरकार|योजना|सब्सिडी|आधार|पासपोर्ट/u
+const regulatedDetail = /eligib|beneficiar|deadline|\b(?:apply|application|mandatory|guarantee|guaranteed|approve[ds]?|approval|required|qualify)\b|પાત્રતા|અરજી|મંજૂર|સમયમર્યાદા|ફરજિયાત|લાયક|पात्रता|आवेदन|अनिवार्य|मंज़ूर|समय.?सीमा|हकदार/u
 const insuranceLanguage = /pmfby|insur|વીમ|बीमा/u
 const inundationLanguage = /waterlog|inundat|પાણી ભર|જળભરાવ|जलभराव|पानी भर/iu
 const webLink = /https?:\/\/|www\.|\b[a-z\d-]+\.(?:gov\.in|co\.in|in|com|org|net)\b/iu
@@ -47,10 +49,13 @@ export function groundedAnswer(input: AskInput, draft: AnswerDraft): Answer {
   if (draft.topic === 'local_insured_inundation' && insuranceLanguage.test(context.toLowerCase()) && inundationLanguage.test(context)) {
     return { kind: 'verified', text: localizedLossReporting[index], sources, next: 'crop' }
   }
-  if (draft.topic === 'general' && draft.answer && !officialLanguage.test(input.question) &&
-      !officialLanguage.test(draft.answer) && !webLink.test(draft.answer) && !/\d{5,}/u.test(draft.answer)) {
+  const regulated = (text: string) => regulatedSubject.test(text.toLowerCase()) && regulatedDetail.test(text.toLowerCase())
+  if (draft.topic === 'general' && draft.answer && !regulated(input.question) &&
+      !regulated(draft.answer) && !webLink.test(draft.answer) && !/\p{Nd}{5,}/u.test(draft.answer)) {
     return { kind: 'general', text: draft.answer, sources: [] }
   }
+  const targeted = guidedReferral(input.question, input.language)
+  if (targeted) return targeted
   return { kind: 'referral', text: referral[index], sources: [] }
 }
 
@@ -91,11 +96,11 @@ export function assistantRoutes(store: ReturnType<typeof openStore>, ownerOf: (r
     recognition: !!providers.sarvam, playback: !!providers.sarvam,
   }))
 
-  function access(provider: keyof Providers): RequestHandler {
+  function access(provider?: keyof Providers): RequestHandler {
     return (req, res, next) => {
       const owner = ownerOf(req)
       if (!owner || req.get('X-Jan-Request') !== '1') { res.status(401).json({ error: 'session_required' }); return }
-      if (!providers[provider]) { res.status(503).json({ error: 'not_configured' }); return }
+      if (provider && !providers[provider]) { res.status(503).json({ error: 'not_configured' }); return }
       res.locals.owner = owner
       next()
     }
@@ -140,11 +145,15 @@ export function assistantRoutes(store: ReturnType<typeof openStore>, ownerOf: (r
     }
   }
 
-  router.post('/ai/ask', access('gemini'), async (req, res) => {
+  router.post('/ai/ask', access(), async (req, res) => {
     const input = askInput.safeParse(req.body)
     if (!input.success) { res.status(400).json({ error: 'invalid_question' }); return }
+    const guide = reviewedAnswer(input.data.question, input.data.language)
+    if (guide) { res.json(guide); return }
+    const gemini = providers.gemini
+    if (!gemini) { res.status(503).json({ error: 'not_configured' }); return }
     await run(req, res, async signal => {
-      const draft = await providers.gemini!.ask(input.data, signal)
+      const draft = await gemini.ask(input.data, signal)
       signal.throwIfAborted()
       res.json(groundedAnswer(input.data, draft))
     })

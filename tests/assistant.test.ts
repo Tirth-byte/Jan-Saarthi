@@ -6,6 +6,7 @@ import type { Limits, Providers } from '../server/assistant.js'
 import { openStore } from '../server/store.js'
 import { ProviderError } from '../server/providers/errors.js'
 import type { DocumentResult } from '../shared/assistant.js'
+import { demoQuestions } from '../shared/guidance.js'
 import { amount, due, fictionalNotice, guQuestion, hiQuestion, wavSample } from './provider-fixtures.js'
 
 const document: DocumentResult = {
@@ -54,6 +55,9 @@ test('mocked Gemini answers new Gujarati and Hindi questions and sees bounded fo
         return { topic: 'general', answer: 'ઉપાડ એટલે ખાતામાંથી રૂપિયા કાઢવા.' }
       }
       if (input.question === hiQuestion) return { topic: 'general', answer: 'जमा का मतलब खाते में पैसा आना है।' }
+      if (input.question === 'What does the application deadline field mean?') {
+        return { topic: 'general', answer: 'An application deadline is the last date for submitting the form.' }
+      }
       if (input.question.includes('PMFBY')) return { topic: 'local_insured_inundation', answer: 'Pay a fee by tomorrow.' }
       return { topic: 'general', answer: 'The government scheme guarantees approval. Call 8844332211.' }
     },
@@ -70,17 +74,43 @@ test('mocked Gemini answers new Gujarati and Hindi questions and sees bounded fo
     const next = await (await ask('અને ઉપાડ?', 'gu', [{ question: guQuestion, answer: first.text }])).json()
     assert.match(next.text, /ઉપાડ/)
     assert.match((await (await ask(hiQuestion, 'hi')).json()).text, /जमा/)
+    assert.equal((await (await ask('What does the application deadline field mean?')).json()).kind, 'general')
     const verified = await (await ask('PMFBY હેઠળ પાકના ખેતરમાં પાણી ભરાયું. ક્યારે જાણ કરવી?')).json()
     assert.equal(verified.kind, 'verified')
     assert.equal(verified.next, 'crop')
     assert.match(verified.text, /72/)
     assert.ok(verified.sources.every((source: { url: string }) => source.url.includes('pmfby.')))
     const unverified = await (await ask('નવી સરકારી સહાયમાં કોણ પાત્ર છે?')).json()
-    assert.deepEqual(unverified.sources, [])
+    assert.equal(unverified.sources[0].url, 'https://www.myscheme.gov.in/')
     assert.equal(unverified.kind, 'referral')
     assert.doesNotMatch(unverified.text, /8844332211/)
     const cases = await (await fetch(service.base + '/cases', { headers: { Cookie: cookie } })).json()
     assert.equal(cases.cases.length, 0)
+  } finally { await service.close() }
+})
+
+test('reviewed regional demo answers are available without Gemini or access to personal records', async () => {
+  const service = await app({})
+  try {
+    const cookie = await service.session()
+    for (const language of ['gu', 'hi'] as const) {
+      for (const demo of demoQuestions) {
+        const response = await service.post('/ai/ask', cookie, { language, question: demo.question[language], history: [] })
+        assert.equal(response.status, 200, demo.question[language])
+        const answer = await response.json()
+        assert.equal(answer.kind, 'verified')
+        assert.ok(answer.text.length > 30)
+        assert.ok(answer.sources.every((item: { url: string }) => item.url.startsWith('https://')))
+      }
+    }
+    const voiceWording = await (await service.post('/ai/ask', cookie, {
+      language: 'gu', question: 'આધાર કાર્ડમાં નામ કેવી રીતના બદલવું?', history: [],
+    })).json()
+    assert.match(voiceWording.text, /આધાર સેવા કેન્દ્ર/)
+    const address = await (await service.post('/ai/ask', cookie, {
+      language: 'gu', question: 'આધારનું સરનામું કેવી રીતે સુધારવું?', history: [],
+    })).json()
+    assert.match(address.text, /myAadhaar/)
   } finally { await service.close() }
 })
 

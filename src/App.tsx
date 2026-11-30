@@ -1,4 +1,5 @@
 import { maxQuestion } from '../shared/assistant'
+import { demoQuestions, reviewedAnswer } from '../shared/guidance'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderOpen, Languages, LoaderCircle, Mic, Send, ShieldCheck, Square, Sprout, Trash2, Volume2, WifiOff } from 'lucide-react'
 import { createCase, currentStep, fields, intake, newCase, requiredDocuments, route, transition } from '../shared/workflow'
@@ -401,9 +402,18 @@ export function App() {
     }
     if (view === 'home' && command === 'hello') {
       setNotice('')
-      assistant.welcome(raw.trim(), t('hello'), language)
+      assistant.showAnswer(raw.trim(), { kind: 'welcome', text: t('hello'), sources: [] }, language)
       speak(t('hello'))
       return
+    }
+    if (view === 'home') {
+      const guide = reviewedAnswer(raw, language)
+      if (guide) {
+        setNotice('')
+        assistant.showAnswer(raw.trim(), guide, language)
+        speak(guide.text)
+        return
+      }
     }
     if (view === 'home' && features.questions && online && command !== 'help') {
       setNotice('')
@@ -444,12 +454,14 @@ export function App() {
   const listening = ['listening', 'processing', 'micPreparing'].includes(speech.state)
   const recording = speech.state === 'listening'
   const sarvamRecording = recording && speech.source === 'sarvam'
+  const playing = speech.state === 'speaking' || speech.state === 'voicePreparing'
   const working = !!assistant.pending || ['micPreparing', 'processing', 'voicePreparing'].includes(speech.state)
   const voiceStatus = assistant.pending ? 'aiThinking' : speech.state === 'ready' ? 'tap'
     : speech.state === 'processing' && speech.source === 'sarvam' ? 'transcribing' : speech.state
   const micLabel = t(assistant.pending ? 'aiThinking' : sarvamRecording ? 'finishRecording' : listening ? 'stop' : 'tap')
   const inlineAnswer = view === 'intake' && (field === 'state' || field === 'district') && proposed === undefined
   const shouldType = typing || inlineAnswer || (view === 'home' && !!assistant.result)
+  const hasAnswerCard = !!(assistant.result || assistant.pending || assistant.failure)
   const showStatus = store.status === 'saving' || store.status === 'pending' || store.status === 'conflict' || (store.status === 'syncError' && online)
   const pageTitle = view === 'cases' ? t('cases') : view === 'bank' ? t('bank') : view === 'document' ? t('liveDocument') : t('crop')
 
@@ -458,7 +470,7 @@ export function App() {
     if (assistant.pending) return
     handle(text)
   }}>
-    <input ref={textInput} aria-label={t('input')} placeholder={t('input')} value={text} onChange={event => setText(event.target.value)} maxLength={maxQuestion} required />
+    <input ref={textInput} aria-label={t('input')} placeholder={t(view === 'home' && assistant.result ? 'followUp' : 'input')} value={text} onChange={event => setText(event.target.value)} maxLength={maxQuestion} required />
     <button type="submit" aria-label={t('send')} className="button primary" disabled={!!assistant.pending}>
       {assistant.pending ? <LoaderCircle className="work-spinner" size={19} /> : <Send size={19} />}
     </button>
@@ -484,9 +496,10 @@ export function App() {
     {t(speech.source === 'sarvam' ? 'sarvamProvider' : 'browserProvider')}
   </span> : null
   const browserOption = speech.browserOption && <button className="text-button" onClick={() => mic(true)}>{t('useBrowserSpeech')}</button>
+  const privacyCopy = t('aiDisclosure') + (features.playback ? ` ${t('sarvamPlaybackDisclosure')}` : '')
 
   return <>
-    <div className="app-shell">
+    <div className={view === 'home' ? 'app-shell app-shell--home' : 'app-shell'}>
       <header className="site-header">
         <div className="header-inner">
           <button className="brand" onClick={home} aria-label={`Jan Saarthi · ${t('home')}`}>
@@ -494,48 +507,77 @@ export function App() {
           </button>
           <div className="header-tools">
             {!online && <span className="offline"><WifiOff size={16} />{t('offline')}</span>}
-            <label className="language"><Languages size={19} />
-              <select aria-label={t('language')} ref={languageInput} value={language} onChange={event => setLang(event.target.value === 'hi' ? 'hi' : 'gu')}>
-                <option value="gu" lang="gu">ગુજરાતી</option><option value="hi" lang="hi">हिन्दी</option>
-              </select><ChevronDown size={16} className="language-chevron" />
-            </label>
+            <div className="language-picker">
+              <label className="language"><Languages size={19} />
+                <select aria-label={t('language')} aria-describedby="languages-soon" ref={languageInput} value={language}
+                  onChange={event => setLang(event.target.value === 'hi' ? 'hi' : 'gu')}>
+                  <option value="gu" lang="gu">ગુજરાતી</option><option value="hi" lang="hi">हिन्दी</option>
+                  <optgroup label={t('languagesSoon')} disabled>
+                    <option value="en" lang="en">English</option>
+                    <option value="mr" lang="mr">मराठी</option>
+                    <option value="ta" lang="ta">தமிழ்</option>
+                    <option value="bn" lang="bn">বাংলা</option>
+                  </optgroup>
+                </select><ChevronDown size={16} className="language-chevron" />
+              </label>
+              <small id="languages-soon">{t('languagesSoon')}</small>
+            </div>
           </div>
         </div>
       </header>
 
       {view === 'home' ? <main className="home">
-        <section className="hero" aria-labelledby="home-title">
+        <section className="home-heading" aria-labelledby="home-title">
           <h1 ref={title} tabIndex={-1} id="home-title" lang="en">Your Voice. <span>Your Right.</span></h1>
           <p className="intro">{t('intro')}</p>
-          <div className={recording ? 'voice-hero is-recording' : 'voice-hero'}>
-            <svg className="soundwave" aria-hidden="true" viewBox="0 0 350 112" fill="none">
-              {[...wave, ...wave.slice().reverse()].map((height, index) =>
-                <line key={index} x1={5 + index * 13.6} x2={5 + index * 13.6} y1={(112 - height) / 2} y2={(112 + height) / 2} />)}
-            </svg>
-            <div className="mic-ring"><VoiceButton label={micLabel} large active={listening} busy={working} onClick={() => mic()} disabled={!!assistant.pending} /></div>
-          </div>
-          <p className={recording ? 'voice-prompt recording-status' : 'voice-prompt'} role="status">
-            {recording && <span className="recording-dot" aria-hidden="true" />}{t(voiceStatus)}
-          </p>
-          {providerStatus}
-          {features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
-          {sarvamRecording && <p className="hint">{t('tapToTranscribe')}</p>}
-          <div className="home-voice-actions">
-            <button className="text-button type-link" onClick={showTyping}>{t(assistant.result ? 'followUp' : 'typing')}</button>
-            {(speech.state === 'speaking' || speech.state === 'voicePreparing') && <button className="text-button" onClick={speech.stop}>{t('stop')}</button>}
-          </div>
-          {features.questions && (shouldType || transcript) && <p className="hint">
-            {t('aiDisclosure')}{features.playback && ` ${t('sarvamPlaybackDisclosure')}`}
-          </p>}
-          {textForm}
-          {transcriptCard}
-          {browserOption}
-          {(notice || speech.notice) && <p className="voice-feedback" role="status">{notice || (speech.notice && t(speech.notice))}</p>}
         </section>
+        <div className="home-conversation">
+          <div className="hero">
+            <div className={recording ? 'voice-hero is-recording' : 'voice-hero'}>
+              <svg className="soundwave" aria-hidden="true" viewBox="0 0 350 112" fill="none">
+                {[...wave, ...wave.slice().reverse()].map((height, index) =>
+                  <line key={index} x1={5 + index * 13.6} x2={5 + index * 13.6} y1={(112 - height) / 2} y2={(112 + height) / 2} />)}
+              </svg>
+              <div className="mic-ring"><VoiceButton label={micLabel} large active={listening} busy={working} onClick={() => mic()} disabled={!!assistant.pending} /></div>
+            </div>
+            <div className="home-voice-status">
+              <p className={recording ? 'voice-prompt recording-status' : 'voice-prompt'} role="status">
+                {recording && <span className="recording-dot" aria-hidden="true" />}{t(voiceStatus)}
+              </p>
+              {providerStatus}
+              {playing && <button className="text-button" onClick={speech.stop}>{t('stop')}</button>}
+            </div>
+            {features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
+            {sarvamRecording && <p className="hint">{t('tapToTranscribe')}</p>}
+            {!shouldType && <button className="text-button type-link" onClick={showTyping}>{t('typing')}</button>}
+            {features.questions && (shouldType || transcript) && (assistant.result
+              ? <details className="help home-privacy"><summary>{t('questionPrivacy')}</summary><p className="hint">{privacyCopy}</p></details>
+              : <p className="hint home-disclosure">{privacyCopy}</p>)}
+            {textForm}
+            {transcriptCard}
+            {browserOption}
+            {(notice || speech.notice) && <p className="voice-feedback" role="status">{notice || (speech.notice && t(speech.notice))}</p>}
+          </div>
 
-        <AssistantAnswer result={assistant.result} pending={assistant.pending} failure={assistant.failure} retryReady={assistant.retryReady}
-          t={t} replay={() => speech.repeat()} slower={() => speech.repeat(true)} startCrop={startCrop}
-          retry={question => void assistant.ask(question, language, speak)} />
+          <div className="home-answer">
+            {hasAnswerCard ? <AssistantAnswer result={assistant.result} pending={assistant.pending} failure={assistant.failure}
+              retryReady={assistant.retryReady} t={t} replay={() => speech.repeat()} slower={() => speech.repeat(true)} startCrop={startCrop}
+              retry={question => void assistant.ask(question, language, speak)} />
+              : <section className="panel section-panel answer-empty">
+                <CircleHelp size={23} aria-hidden="true" />
+                <h2>{t('assistantTitle')}</h2><p>{t('answerEmpty')}</p>
+              </section>}
+          </div>
+          <section className="panel demo-panel" aria-labelledby="demo-title">
+            <div className="demo-heading"><h2 id="demo-title">{t('demoQuestions')}</h2><p className="hint">{t('demoHint')}</p></div>
+            <ul>{demoQuestions.map(({ topic, question }) => <li key={question.gu}>
+              <button type="button" disabled={!!assistant.pending} onClick={() => handle(question[language])}>
+                <span><small>{topic[language]}</small><strong>{question[language]}</strong></span>
+                <ChevronRight aria-hidden="true" size={16} />
+              </button>
+            </li>)}</ul>
+          </section>
+        </div>
         <div className="home-actions">
           <button className="home-tile" onClick={openCases}>
             <span className="tile-icon"><FolderOpen size={23} /></span><span><strong>{t('cases')}</strong><small>{t('casesDetail')}</small></span><ChevronRight className="tile-arrow" size={19} />
@@ -543,10 +585,10 @@ export function App() {
           <button className="home-tile" onClick={() => openBank()}>
             <span className="tile-icon"><ClipboardList size={23} /></span><span><strong>{t('showDocument')}</strong><small>{t('documentDetail')}</small></span><ChevronRight className="tile-arrow" size={19} />
           </button>
+          <button className="example" onClick={startCrop}>
+            <span className="tile-icon"><Sprout size={22} /></span><span><small>{t('try')}</small><strong>“{t('example')}”</strong></span><ChevronRight className="tile-arrow" size={19} />
+          </button>
         </div>
-        <button className="example" onClick={startCrop}>
-          <span className="tile-icon"><Sprout size={22} /></span><span><small>{t('try')}</small><strong>“{t('example')}”</strong></span><ChevronRight className="tile-arrow" size={19} />
-        </button>
       </main> : <main className="workspace">
         <button className="text-button back" onClick={back}><ArrowLeft size={18} />{t('back')}</button>
         <div className="page-heading">

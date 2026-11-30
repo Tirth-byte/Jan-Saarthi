@@ -62,13 +62,14 @@ export function useAssistant() {
     }
   }
 
-  function welcome(question: string, text: string, language: Language) {
+  function showAnswer(question: string, answer: Answer, language: Language) {
     clearTimeout(timer.current)
     setFailure(undefined)
-    setResult({ question, answer: { kind: 'welcome', text, sources: [] }, language })
+    setResult({ question, answer, language })
+    if (answer.kind !== 'welcome') history.current = [...history.current, { question, answer: answer.text }].slice(-maxTurns)
   }
 
-  return { result, pending, failure, retryReady, reset, ask, welcome }
+  return { result, pending, failure, retryReady, reset, ask, showAnswer }
 }
 
 export function AssistantAnswer({ result, pending, failure, retryReady, t, replay, slower, retry, startCrop }: {
@@ -95,10 +96,10 @@ export function AssistantAnswer({ result, pending, failure, retryReady, t, repla
         <button className="text-button" onClick={replay}><Volume2 size={17} />{t('repeat')}</button>
         <button className="text-button" onClick={slower}>{t('slowPlayback')}</button>
       </div>
-      {result.answer.sources.length > 0 && <details className="help">
-        <summary>{t('official')}</summary>
+      {result.answer.sources.length > 0 && <div className="answer-sources">
+        <p className="hint">{t('official')}</p>
         <ul>{result.answer.sources.map(source => <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>)}</ul>
-      </details>}
+      </div>}
       {result.answer.next === 'crop' && <button className="button secondary" onClick={startCrop}>{t('crop')}</button>}
     </>}
   </section>
