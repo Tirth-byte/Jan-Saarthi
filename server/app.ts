@@ -22,8 +22,18 @@ function ownerOf(req: Request) {
   return session ? sessionKey(session) : undefined
 }
 
+function configuredOrigin(value?: string) {
+  if (!value?.trim()) return undefined
+  try {
+    const url = new URL(value)
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.origin
+  } catch { /* Ignore invalid origin configuration. */ }
+}
+
 export function makeApp(store: ReturnType<typeof openStore>, client?: string, providers: Providers = configuredProviders(), limits?: Partial<Limits>) {
   const app = express()
+  const publicOrigins = [configuredOrigin(process.env.APP_ORIGIN), configuredOrigin(process.env.RENDER_EXTERNAL_URL)]
+    .filter(origin => origin !== undefined)
   app.disable('x-powered-by')
   app.use((_, res, next) => {
     res.set({
@@ -36,9 +46,11 @@ export function makeApp(store: ReturnType<typeof openStore>, client?: string, pr
   })
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
+    const origin = req.get('Origin')
+    const allowedOrigin = publicOrigins.length ? publicOrigins.includes(origin ?? '') : origin === `${req.protocol}://${req.get('Host')}`
     if (req.method !== 'GET' && (
       req.get('Sec-Fetch-Site') === 'cross-site' ||
-      (req.get('Origin') && req.get('Origin') !== (process.env.APP_ORIGIN || `${req.protocol}://${req.get('Host')}`))
+      (origin && !allowedOrigin)
     )) {
       res.status(403).json({ error: 'bad_origin' })
       return

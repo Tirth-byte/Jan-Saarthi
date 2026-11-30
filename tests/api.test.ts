@@ -9,6 +9,46 @@ import { makeApp } from '../server/app.js'
 import { openStore } from '../server/store.js'
 import type { Case, CreateCase } from '../shared/workflow.js'
 
+test('API accepts the public HTTPS origin behind Render without trusting forwarded headers', async () => {
+  const previous = { APP_ORIGIN: process.env.APP_ORIGIN, RENDER_EXTERNAL_URL: process.env.RENDER_EXTERNAL_URL }
+  process.env.APP_ORIGIN = 'https://service.example/'
+  process.env.RENDER_EXTERNAL_URL = 'https://jan-saarthi.onrender.com/'
+  const db = openStore(':memory:')
+  const app = makeApp(db, undefined, {})
+  for (const [key, value] of Object.entries(previous)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  const server = app.listen(0, '127.0.0.1')
+  try {
+    await once(server, 'listening')
+    const address = server.address()
+    assert.ok(address && typeof address !== 'string')
+    const url = `http://127.0.0.1:${address.port}/api/ai/ask`
+    const post = (origin: string, headers?: Record<string, string>) => fetch(url, {
+      method: 'POST', headers: { Origin: origin, 'X-Forwarded-Proto': 'https', ...headers },
+    })
+    for (const origin of ['https://service.example', 'https://jan-saarthi.onrender.com']) {
+      const response = await post(origin)
+      assert.equal(response.status, 401)
+      assert.deepEqual(await response.json(), { error: 'session_required' })
+    }
+    for (const response of [
+      await post('https://unrelated.example', { 'X-Forwarded-Host': 'unrelated.example' }),
+      await post('http://jan-saarthi.onrender.com'),
+      await post('https://jan-saarthi.onrender.com', { 'Sec-Fetch-Site': 'cross-site' }),
+    ]) {
+      assert.equal(response.status, 403)
+      assert.deepEqual(await response.json(), { error: 'bad_origin' })
+    }
+  } finally {
+    const closing = once(server, 'close')
+    server.close()
+    await closing
+    db.close()
+  }
+})
+
 test('API enforces ownership and consent, persists through restart, and records retries idempotently', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'jan-api-'))
   const path = join(directory, 'cases.sqlite')

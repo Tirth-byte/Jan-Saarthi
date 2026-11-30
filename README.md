@@ -23,6 +23,8 @@ npm run dev
 
 Vite serves the app on port 3000 and proxies API requests to Express on 3001. To serve the production bundle locally and test offline reloads, run `npm run build` followed by `NODE_ENV=production npm start`. Set `DB_PATH` to change the SQLite path and `PORT` to change the production listener. For HTTPS deployment behind a reverse proxy, set `APP_ORIGIN` to the public HTTPS origin, set `COOKIE_SECURE=true`, and mount a persistent volume for the SQLite directory.
 
+On Render, Jan Saarthi also accepts the HTTPS origin provided by `RENDER_EXTERNAL_URL`. Set `APP_ORIGIN` if you serve the app through a custom domain. Configure the provider keys under the Render service’s **Environment** settings and keep `.env` local.
+
 ## Enable Gemini and Sarvam
 
 Copy `.env.example` to `.env`, set `GEMINI_API_KEY` and `SARVAM_API_KEY` there, then restart the app. The Node server reads `.env` in local development, and Compose passes the named settings to the server process. Keep `.env` private. Either provider can be enabled independently, and the guided examples remain available with both keys empty.
