@@ -1,7 +1,12 @@
 import { mkdirSync } from 'node:fs'
+import { loadEnvFile } from 'node:process'
 import { dirname, resolve } from 'node:path'
 import { makeApp } from './app.js'
 import { openStore } from './store.js'
+
+try { loadEnvFile() } catch (error) {
+  if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
+}
 
 const db = process.env.DB_PATH === ':memory:' ? ':memory:' : resolve(process.env.DB_PATH || 'data/jan.sqlite')
 if (db !== ':memory:') mkdirSync(dirname(db), { recursive: true, mode: 0o700 })

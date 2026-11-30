@@ -1,0 +1,60 @@
+import { expect, test } from '@playwright/test'
+import { copy } from '../src/copy'
+import { amount, due, fictionalNotice, guQuestion } from './provider-fixtures'
+
+const liveFixture = 'http://localhost:3180'
+
+test('microphone encodes a clip, shows the transcript, then asks Gemini and plays Sarvam audio', async ({ page, context }) => {
+  await context.grantPermissions(['microphone'], { origin: liveFixture })
+  await page.goto(liveFixture)
+  await expect(page.getByText(copy.sarvamDisclosure[0])).toBeVisible()
+  await page.getByRole('button', { name: copy.tap[0], exact: true }).click()
+  await expect(page.getByText(copy.listening[0], { exact: true })).toBeVisible()
+  await page.waitForTimeout(1400)
+  const transcription = page.waitForResponse(response => response.url().endsWith('/api/voice/transcribe'))
+  await page.getByRole('button', { name: copy.finishRecording[0] }).click()
+  const recording = await transcription
+  expect(recording.status()).toBe(200)
+  expect(recording.request().headers()['content-type']).toBe('audio/wav')
+  await expect(page.getByRole('group', { name: copy.hearing[0] })).toContainText(guQuestion)
+  let speechCalls = 0
+  page.on('request', request => { if (request.url().endsWith('/api/voice/speak')) speechCalls += 1 })
+  const speech = page.waitForResponse(response => response.url().endsWith('/api/voice/speak'))
+  await page.getByRole('button', { name: copy.sendSpeech[0] }).click()
+  await expect(page.getByRole('heading', { name: copy.generalAnswer[0] })).toBeVisible()
+  await expect(page.getByText('જમા એટલે ખાતામાં પૈસા મૂકવા.')).toBeVisible()
+  expect((await speech).headers()['content-type']).toContain('audio/wav')
+  await expect(page.getByText(copy.speaking[0], { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: copy.slowPlayback[0] }).click()
+  expect(speechCalls).toBe(1)
+  const input = page.getByRole('textbox', { name: copy.input[0] })
+  await input.fill('અને ઉપાડ?')
+  await input.press('Enter')
+  await expect(page.getByText('ઉપાડ એટલે ખાતામાંથી પૈસા કાઢવા.')).toBeVisible()
+})
+
+test('live document displays a new notice from the consented upload and preserves the separate sample', async ({ page }) => {
+  await page.goto(liveFixture)
+  await expect(page.getByText(copy.sarvamDisclosure[0])).toBeVisible()
+  await page.getByRole('combobox').selectOption('hi')
+  await page.getByRole('button', { name: new RegExp(copy.showDocument[1]) }).click()
+  await expect(page.getByText(copy.sample[1], { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: copy.liveDocument[1] }).click()
+  await page.getByLabel(copy.fileOnly[1], { exact: true }).setInputFiles({
+    name: 'fictional-notice.png', mimeType: 'image/png', buffer: await fictionalNotice(),
+  })
+  await expect(page.getByRole('img', { name: copy.docPreview[1] })).toBeVisible()
+  const send = page.getByRole('button', { name: copy.docSend[1] })
+  await expect(send).toBeDisabled()
+  await page.getByRole('checkbox', { name: new RegExp(copy.docConsent[1]) }).check()
+  const upload = page.waitForResponse(response => response.url().endsWith('/api/ai/document'))
+  await send.click()
+  const response = await upload
+  expect(response.status()).toBe(200)
+  expect(response.request().headers()['x-document-consent']).toBe('true')
+  await expect(page.getByText(amount, { exact: true })).toBeVisible()
+  await expect(page.getByText(due, { exact: true })).toBeVisible()
+  await expect(page.getByText(copy.warning[1])).toBeVisible()
+  const cases = await (await page.request.get(liveFixture + '/api/cases')).json()
+  expect(cases.cases).toHaveLength(0)
+})

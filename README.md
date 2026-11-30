@@ -2,7 +2,7 @@
 
 **Your Voice. Your Right.**
 
-Jan Saarthi is a Gujarati and Hindi voice-first prototype for the Scaler × Wispr Flow Build for Bharat Hackathon. It guides people through a supported crop-loss reporting procedure and explains a fictional bank notice in simple Hindi.
+Jan Saarthi is a Gujarati and Hindi voice-first prototype for the Scaler × Wispr Flow Build for Bharat Hackathon. It guides people through a reviewed crop-loss procedure. With optional provider keys, it also answers natural questions, reads uploaded document photos, and speaks in Gujarati and Hindi.
 
 ## Start
 
@@ -21,9 +21,30 @@ npm ci
 npm run dev
 ```
 
-Vite serves the app on port 3000 and proxies API requests to Express on 3001. To serve the production bundle locally and test offline reloads, run `npm run build` followed by `NODE_ENV=production npm start`. Set `DB_PATH` to change the SQLite path and `PORT` to change the production listener. For HTTPS deployment behind a reverse proxy, set `APP_ORIGIN` to the public HTTPS origin and set `COOKIE_SECURE=true`.
+Vite serves the app on port 3000 and proxies API requests to Express on 3001. To serve the production bundle locally and test offline reloads, run `npm run build` followed by `NODE_ENV=production npm start`. Set `DB_PATH` to change the SQLite path and `PORT` to change the production listener. For HTTPS deployment behind a reverse proxy, set `APP_ORIGIN` to the public HTTPS origin, set `COOKIE_SECURE=true`, and mount a persistent volume for the SQLite directory.
 
-## Try the two journeys
+## Enable Gemini and Sarvam
+
+Copy `.env.example` to `.env`, set `GEMINI_API_KEY` and `SARVAM_API_KEY` there, then restart the app. The Node server reads `.env` in local development, and Compose passes the named settings to the server process. Keep `.env` private. Either provider can be enabled independently, and the guided examples remain available with both keys empty.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `GEMINI_MODEL` | `gemini-3.6-flash` | Multimodal questions and document extraction. The backend checks model access with the configured key before generation. If the requested model is missing or lacks generation support, it checks `gemini-3.8-flash` and `gemini-3.5-flash` as alternatives. |
+| `SARVAM_STT_MODEL` | `saaras:v3` | Code-mixed transcripts from short WAV recordings. Set `saaras:v4` to use Sarvam's newer model. |
+| `SARVAM_TTS_MODEL` | `bulbul:v4-flash` | Gujarati and Hindi WAV synthesis. |
+| `SARVAM_SPEAKER` | `kavya_hi_conversational` | Consistent speaker for both languages. Set a compatible speaker when changing the TTS model. |
+| `AI_DAILY_REQUEST_LIMIT` | `200` | Combined provider request cap for the SQLite database, reset at midnight UTC. |
+
+The docs cover [Gemini model availability](https://ai.google.dev/gemini-api/docs/models), [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output), [Gemini image input](https://ai.google.dev/gemini-api/docs/image-understanding), [Sarvam transcription](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api), and [Sarvam voice synthesis](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api).
+
+## Live demo
+
+1. Choose Gujarati. Tap the microphone, allow access, say “બેંકની પાસબુકમાં જમા અને ઉપાડ વચ્ચે શું ફરક છે?”, and tap again to finish recording. Review the transcript, then send it. The answer card shows Gemini’s response. Sarvam reads it aloud when configured.
+2. Ask a follow-up such as “અને ઉપાડનું એક ઉદાહરણ?” or change the language to Hindi and ask “बैंक स्टेटमेंट में जमा और निकासी का क्या मतलब है?”
+3. In Hindi, open **Show Document**, then **Explain my document**. Photograph or upload a newly made fictional bank notice with your own amount, date, and requested action. Review the preview and consent to sending the photo. The results show the visible text, dates, amounts, requested actions, and a separate Hindi explanation. Try a blurry photo to see the retake flow.
+4. Return home and select the crop-loss example. Save a case with consent, refresh, resume, and print the Gujarati guide.
+
+## Try the guided examples without keys
 
 **Crop loss.** Leave Gujarati selected and tap the microphone. Say “વરસાદથી મારા પાકને નુકસાન થયું છે” or select the displayed example. Confirm the state, district, date, insurance status, and type of loss as prompted. For the insured demonstration, use hypothetical answers for a standing crop with local inundation and officially confirmed coverage. Unconfirmed coverage, post-harvest loss, and widespread loss lead to a local referral. The journey asks for consent before creating a case. Mark the three information groups as available. To test the spoken workflow, say “થઈ ગયું” and confirm with “હા”. The Report and Follow-up steps describe actions to perform outside Jan Saarthi. Pause the case, reload, and resume from **My Cases**. The print action opens a Gujarati guide with the current step, remaining checklist, and sources.
 
@@ -33,16 +54,19 @@ Common commands include “Repeat”, “Speak slowly”, “Go back”, “I've
 
 ## Behavior and limits
 
-- **Speech.** The app connects to the browser's recognition and speech synthesis APIs. Availability depends on the browser, operating system, network, and installed voices. Use localhost or HTTPS and allow microphone access. Gujarati and Hindi use separate recognition locales. Mixed-language sentences depend on what the provider recognizes. If speech fails, use the text field and on-screen controls. The app does not store audio. The browser may send recognition audio to its own speech provider.
+- **Speech.** Use localhost or HTTPS and allow microphone access. The configured Sarvam path sends up to 20 seconds of mono 16 kHz WAV through the server. Recognition and playback fall back to supported browser APIs and installed voices. Mixed-language accuracy depends on the provider. Browser recognition may use its own speech service. Recording and generated audio are kept in memory during use.
+- **Questions.** Gemini sees the current question and up to three recent turns held in browser memory. The server owns verified PMFBY copy, source links, referrals, and workflow transitions. General explanations are labeled as such. Clear the conversation by leaving the home screen or changing languages.
 - **Official procedure.** The crop workflow covers the localized inundation reporting path described in PMFBY's 2023 guidelines. The 72-hour instruction is conditional on applicable coverage. The app asks users to confirm local coverage with their insurer or agriculture office. It does not retrieve policies, determine eligibility, submit or approve claims, or generate official acknowledgments. See [PMFBY Operational Guidelines, §21.5](https://pmfby.amnex.co.in/pmfby/pdf/operational_guidelines_pmfby.pdf#page=103) and the [official crop reporting portal](https://pmfby.gov.in/claimProcess).
-- **Documents.** The bank name, amount, and dates are demonstration data. There is no OCR. The crop photo tool checks file type, signature, size, and browser decodability, then lets the user inspect visibility. The chosen image stays in the page and disappears when leaving the step. Only the readiness flag is saved. Enter application numbers, bank details, and other private information directly with the official service.
+- **Documents.** Live photo analysis accepts JPEG, PNG, and WebP up to 5 MB, validates dimensions and signatures, and re-encodes the still image without metadata before sending it to Gemini. Only a consented photo is sent. Live photos and extracts are transient in the app. The separate crop photo preview remains local, and case storage keeps its readiness flag. Verify what a notice says with its purported issuer. Use redacted or fictional inputs for demonstrations and review [Google’s Gemini API terms](https://ai.google.dev/gemini-api/terms) before handling real sensitive documents.
 - **Storage.** The API scopes access to a browser session via an opaque HttpOnly cookie. Cases and their event histories are saved to SQLite after consent. A local browser cache and pending operation queue support offline progress. The offline app shell is available in the production build after the first successful online load. Clearing site data, losing the session cookie, or using another device can make existing cases inaccessible. The browser cookie expires after 90 days. Case deletion removes the case and its events on sync.
-- **Scope.** This prototype is a deterministic guide for the two supported paths. Requests outside that scope get a referral. Cross-device accounts, arbitrary document interpretation, and offline speech recognition are outside the prototype.
+- **Public access and costs.** The paid endpoints require a same-origin request and an anonymous browser session. SQLite tracks a 12-per-minute session limit, a 60-per-minute peer IP limit, and the daily cap. The app allows four in-flight provider operations per process and applies 16-second server deadlines. All visitors through a reverse proxy share its peer-IP bucket. Set provider billing limits and share the app over HTTPS for a public demo.
+- **Scope.** Live providers need internet access and valid credentials. Cases and built-in guidance still work with the offline app shell. Cross-device accounts, claim submission, authenticity checks, and offline speech recognition are outside the prototype.
 
 ## Code layout
 
 - `src/` holds the React screens, Gujarati and Hindi copy, browser speech adapter, intent matching, and sync queue.
 - `shared/workflow.ts` defines the input schemas, source registry, and versioned state transitions used by both client and server.
+- `server/providers/` implements the Gemini SDK and Sarvam REST adapters. `server/assistant.ts` validates paid requests, applies rate limits, and controls what can be presented as sourced advice.
 - `server/` implements the Express API and SQLite persistence. Case updates and events are written in one transaction. Operation IDs make retries idempotent, and version checks reject stale updates.
 - `tests/` covers model validation, session ownership, API persistence, and browser journeys against the production build.
 
@@ -57,6 +81,14 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The unit and API suite covers consent, validation, routing, required information, repeated and stale events, session isolation, and SQLite persistence across server restart. The Chromium suite covers both journeys, Gujarati printing, refresh and resume, language switching, deletion, speech fallback, and syncing progress after a mobile offline reload. The voice-flow test delivers deterministic transcripts through a test browser adapter. Live recognition quality and installed Gujarati and Hindi voices require a microphone-enabled browser on the target device.
+The default checks use mocks and never bill providers. They cover Gujarati and Hindi questions, follow-ups, new images, unreadable results, document prompt injection, consent, typed responses, request limits and timeouts, and the original crop, bank, and offline journeys.
 
-The prototype passed typecheck, lint, production build, five unit and API tests, and three Chromium journeys. Desktop and mobile rendering were checked at 1440 px and 390 px. Docker Compose was verified on Linux ARM64. The app served its homepage and bundled assets on port 3000, and a consented case survived a container restart.
+Run this opt-in smoke suite with real keys configured to exercise the live adapters. It generates a new fictional bank notice with a random amount and date, and tests Gujarati and Hindi answers and speech. To test a human-recorded Gujarati utterance, also set `SARVAM_TEST_AUDIO_FILE` to the path of a short local WAV. Otherwise the test transcribes a Gujarati clip synthesized by Sarvam.
+
+```sh
+npm run test:providers
+```
+
+The live Gemini and Sarvam checks were skipped in the implementation environment because both keys were absent. Account access to the default Gemini model and actual provider output remain unverified there.
+
+Implementation verification passed typecheck, lint, the production build, 12 unit and API tests, and five Chromium journeys. Docker Compose built and started on Linux ARM64 without keys, and a saved case survived a container restart.

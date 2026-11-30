@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Language } from '../shared/workflow'
 import type { CopyKey } from './copy'
+import { CloudError, synthesize, transcribe } from './cloud'
+import { canRecord, capture, encodeWav } from './recording'
+import { maxSpeech } from '../shared/assistant'
 
-type VoiceState = 'ready' | 'listening' | 'processing' | 'speaking'
+type VoiceState = 'ready' | 'listening' | 'processing' | 'speaking' | 'voicePreparing' | 'micPreparing'
 interface Recognition extends EventTarget {
   lang: string
   continuous: boolean
@@ -35,9 +38,20 @@ const browserSpeech: SpeechAdapter = {
   cancel: () => window.speechSynthesis?.cancel(),
 }
 
-export function useSpeech(adapter = browserSpeech) {
+type Source = 'sarvam' | 'browser'
+type OnText = (text: string, source: Source, detected?: string | null) => void
+type RemotePlayback = { player: HTMLAudioElement; url: string }
+
+export function useSpeech(onlineSpeech: { recognition: boolean; playback: boolean }, adapter = browserSpeech) {
   const [state, setState] = useState<VoiceState>('ready')
   const [notice, setNotice] = useState<CopyKey>()
+  const [source, setSource] = useState<Source>()
+  const [browserOption, setBrowserOption] = useState(false)
+  const remote = useRef<AbortController | undefined>(undefined)
+  const finishRecording = useRef<(() => void) | undefined>(undefined)
+  const audio = useRef<RemotePlayback | undefined>(undefined)
+  const audioCache = useRef(new Map<string, Blob>())
+  const playingKey = useRef<string | undefined>(undefined)
   const active = useRef<Recognition | undefined>(undefined)
   const playback = useRef<SpeechSynthesisUtterance | undefined>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -45,15 +59,29 @@ export function useSpeech(adapter = browserSpeech) {
   const slower = useRef(false)
   const last = useRef<{ text: string; language: Language } | undefined>(undefined)
 
-  const stop = useCallback(() => {
+  const dispose = useCallback(() => {
+    remote.current?.abort()
+    remote.current = undefined
+    finishRecording.current = undefined
+    playingKey.current = undefined
+    if (audio.current) {
+      audio.current.player.pause()
+      URL.revokeObjectURL(audio.current.url)
+      audio.current = undefined
+    }
     clearTimeout(timer.current)
     const listening = active.current
     active.current = undefined
     listening?.abort()
     playback.current = undefined
     adapter.cancel()
-    setState('ready')
   }, [adapter])
+
+  const stop = useCallback(() => {
+    dispose()
+    setState('ready')
+    setSource(undefined)
+  }, [dispose])
 
   useEffect(() => {
     const warmVoices = () => adapter.voices()
@@ -61,19 +89,11 @@ export function useSpeech(adapter = browserSpeech) {
     window.speechSynthesis?.addEventListener('voiceschanged', warmVoices)
     return () => {
       window.speechSynthesis?.removeEventListener('voiceschanged', warmVoices)
-      clearTimeout(timer.current)
-      const listening = active.current
-      active.current = undefined
-      listening?.abort()
-      playback.current = undefined
-      adapter.cancel()
+      dispose()
     }
-  }, [adapter])
+  }, [adapter, dispose])
 
-  function speak(text: string, language: Language) {
-    stop()
-    last.current = { text, language }
-    setNotice(undefined)
+  function speakBrowser(text: string, language: Language) {
     const voice = adapter.voices().find(item => item.lang.toLowerCase().split(/[-_]/)[0] === language && (navigator.onLine || item.localService))
     if (!voice || !('SpeechSynthesisUtterance' in window)) {
       setNotice('noSpeech')
@@ -85,7 +105,10 @@ export function useSpeech(adapter = browserSpeech) {
     message.rate = slower.current ? 0.72 : 0.9
     playback.current = message
     message.onstart = () => {
-      if (playback.current === message) setState('speaking')
+      if (playback.current === message) {
+        setSource('browser')
+        setState('speaking')
+      }
     }
     message.onend = () => {
       if (playback.current === message) stop()
@@ -103,9 +126,56 @@ export function useSpeech(adapter = browserSpeech) {
     }
   }
 
-  function listen(language: Language, onText: (text: string) => void, fallback: () => void) {
+  function speak(text: string, language: Language) {
+    const key = language + ':' + text
+    if (playingKey.current === key && !audio.current) return
+    stop()
+    last.current = { text, language }
+    setNotice(undefined)
+    if (!onlineSpeech.playback || !navigator.onLine || text.length > maxSpeech) {
+      speakBrowser(text, language)
+      return
+    }
+
+    const controller = new AbortController()
+    remote.current = controller
+    playingKey.current = key
+    setSource('sarvam')
+    setState('voicePreparing')
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(19000)])
+    void (async () => {
+      try {
+        const blob = audioCache.current.get(key) ?? await synthesize({ text, language }, signal)
+        if (controller.signal.aborted) return
+        if (!audioCache.current.has(key) && audioCache.current.size >= 4) {
+          const oldest = audioCache.current.keys().next().value
+          if (oldest !== undefined) audioCache.current.delete(oldest)
+        }
+        audioCache.current.set(key, blob)
+        const url = URL.createObjectURL(blob)
+        const player = new Audio(url)
+        audio.current = { url, player }
+        player.playbackRate = slower.current ? 0.75 : 1
+        player.onended = () => { if (audio.current?.player === player) stop() }
+        player.onerror = () => {
+          if (audio.current?.player !== player) return
+          stop()
+          speakBrowser(text, language)
+        }
+        await player.play()
+        if (!controller.signal.aborted) setState('speaking')
+      } catch {
+        if (controller.signal.aborted) return
+        stop()
+        speakBrowser(text, language)
+      }
+    })()
+  }
+
+  function listenBrowser(language: Language, onText: OnText, fallback: () => void) {
     stop()
     setNotice(undefined)
+    setBrowserOption(false)
     const engine = adapter.recognize()
     if (!engine || !navigator.onLine || !window.isSecureContext) {
       setNotice(engine && !navigator.onLine ? 'voiceNetwork' : 'unavailable')
@@ -125,7 +195,10 @@ export function useSpeech(adapter = browserSpeech) {
       if (!count || failures.current >= 2) fallback()
     }
     engine.onstart = () => {
-      if (active.current === engine) setState('listening')
+      if (active.current === engine) {
+        setSource('browser')
+        setState('listening')
+      }
     }
     engine.onerror = ({ error }) => {
       if (error === 'not-allowed' || error === 'service-not-allowed') fail('permission')
@@ -143,7 +216,8 @@ export function useSpeech(adapter = browserSpeech) {
       setState('processing')
       timer.current = setTimeout(() => {
         setState('ready')
-        onText(text)
+        setSource(undefined)
+        onText(text, 'browser')
       }, 180)
     }
     try {
@@ -154,9 +228,53 @@ export function useSpeech(adapter = browserSpeech) {
     }
   }
 
+  function listen(language: Language, onText: OnText, fallback: () => void, browserOnly = false) {
+    if (browserOnly || !onlineSpeech.recognition || !navigator.onLine || !canRecord()) {
+      listenBrowser(language, onText, fallback)
+      return
+    }
+    stop()
+    setNotice(undefined)
+    setBrowserOption(false)
+    const controller = new AbortController()
+    remote.current = controller
+    setSource('sarvam')
+    setState('micPreparing')
+    void (async () => {
+      try {
+        const recording = await capture(controller.signal, finish => {
+          finishRecording.current = finish
+          setState('listening')
+        })
+        finishRecording.current = undefined
+        if (controller.signal.aborted) return
+        setState('processing')
+        const audio = await encodeWav(recording)
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(19000)])
+        const result = await transcribe(audio, language, signal)
+        if (controller.signal.aborted) return
+        stop()
+        onText(result.text, 'sarvam', result.language)
+      } catch (error) {
+        if (controller.signal.aborted) return
+        stop()
+        const permission = error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name)
+        const silent = error instanceof Error && error.message === 'silent_recording'
+        const noText = error instanceof CloudError && error.code === 'no_transcript'
+        setNotice(permission ? 'permission' : silent || noText ? 'voiceFailed' : 'voiceNetwork')
+        setBrowserOption(!permission)
+        fallback()
+      }
+    })()
+  }
+
   return {
-    state, notice, listen, speak, stop,
-    clearNotice: () => setNotice(undefined),
+    state, notice, source, browserOption, listen, speak, stop,
+    interrupt() {
+      if (finishRecording.current && state === 'listening') finishRecording.current()
+      else stop()
+    },
+    clearNotice: () => { setNotice(undefined); setBrowserOption(false) },
     repeat(slow?: boolean) {
       if (slow) slower.current = true
       if (last.current) speak(last.current.text, last.current.language)

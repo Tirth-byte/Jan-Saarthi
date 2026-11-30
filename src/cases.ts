@@ -162,4 +162,9 @@ window.addEventListener('storage', event => {
   cache = read()
   publish(cache.jobs.length ? 'pending' : 'synced')
 })
-void sync()
+const initialSync = sync()
+
+export async function waitForCaseSession() {
+  await initialSync
+  if (!cache.session) await sync()
+}

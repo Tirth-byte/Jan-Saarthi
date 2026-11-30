@@ -23,6 +23,10 @@ export function openStore(path: string) {
       op_id TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)), at TEXT NOT NULL,
       PRIMARY KEY(case_id, op_id)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS provider_usage (
+      bucket TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL CHECK(count >= 0)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS provider_usage_expiry ON provider_usage(expires);
   `)
   const owned = db.prepare('SELECT payload, creation FROM cases WHERE id = ? AND owner = ?')
   const get = (owner: string, id: string) => {
@@ -42,7 +46,33 @@ export function openStore(path: string) {
     }
   }
 
+  const lookupUsage = db.prepare('SELECT count FROM provider_usage WHERE bucket = ?')
+  const incrementUsage = db.prepare(`
+    INSERT INTO provider_usage VALUES (?, ?, 1)
+    ON CONFLICT(bucket) DO UPDATE SET count = count + 1
+  `)
+  const expireUsage = db.prepare('DELETE FROM provider_usage WHERE expires <= ?')
+
   return {
+    reserveProviderRequest(owner: string, ip: string, limits: { sessionPerMinute: number; ipPerMinute: number; daily: number }) {
+      const now = Math.floor(Date.now() / 1000)
+      const minute = (Math.floor(now / 60) + 1) * 60
+      const day = (Math.floor(now / 86400) + 1) * 86400
+      const buckets = [
+        { key: `day:${day}`, expires: day, limit: limits.daily },
+        { key: `session:${owner}:${minute}`, expires: minute, limit: limits.sessionPerMinute },
+        { key: `ip:${ip}:${minute}`, expires: minute, limit: limits.ipPerMinute },
+      ]
+      return atomic(() => {
+        expireUsage.run(now)
+        for (const bucket of buckets) {
+          const row = lookupUsage.get(bucket.key) as { count: number } | undefined
+          if ((row?.count ?? 0) >= bucket.limit) return bucket.expires - now
+        }
+        for (const bucket of buckets) incrementUsage.run(bucket.key, bucket.expires)
+        return 0
+      })
+    },
     list(owner: string) {
       const rows = db.prepare('SELECT payload FROM cases WHERE owner = ? ORDER BY updated_at DESC').all(owner) as Stored[]
       return rows.map(row => JSON.parse(row.payload) as Case)

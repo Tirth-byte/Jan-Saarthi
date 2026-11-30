@@ -1,3 +1,4 @@
+import { maxQuestion } from '../shared/assistant'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderOpen, Languages, Mic, Send, ShieldCheck, Square, Sprout, Trash2, Volume2, WifiOff } from 'lucide-react'
 import { createCase, currentStep, fields, intake, newCase, requiredDocuments, route, transition } from '../shared/workflow'
@@ -11,8 +12,11 @@ import { Intake, answerLabel } from './Intake'
 import { change, create, remove, sync, useCases } from './cases'
 import { intent, mentionedDocument, parseAnswer, understanding, yesNo } from './intents'
 import { useSpeech } from './speech'
+import { capabilities, localCapabilities } from './cloud'
+import { AssistantAnswer, useAssistant } from './AssistantAnswer'
+import { LiveDocument } from './LiveDocument'
 
-type View = 'home' | 'cases' | 'intake' | 'guide' | 'bank'
+type View = 'home' | 'cases' | 'intake' | 'guide' | 'bank' | 'document'
 type DoneConfirmation = { id: string; step: Step; version: number }
 const languageKey = 'jan-language'
 const wave = [8, 19, 35, 21, 55, 33, 73, 47, 92, 58, 43, 24, 12]
@@ -21,10 +25,10 @@ function initialLanguage(): Language {
   try { return localStorage.getItem(languageKey) === 'hi' ? 'hi' : 'gu' } catch { return 'gu' }
 }
 
-function VoiceButton({ label, active, onClick, large = false }: {
-  label: string; active: boolean; onClick: () => void; large?: boolean
+function VoiceButton({ label, active, onClick, large = false, disabled = false }: {
+  label: string; active: boolean; onClick: () => void; large?: boolean; disabled?: boolean
 }) {
-  return <button type="button" className={large ? 'mic-hero' : 'mic-small'} aria-label={label} onClick={onClick}>
+  return <button type="button" className={large ? 'mic-hero' : 'mic-small'} aria-label={label} onClick={onClick} disabled={disabled}>
     {active ? <Square size={large ? 32 : 19} /> : <Mic size={large ? 37 : 21} strokeWidth={1.9} />}
   </button>
 }
@@ -47,7 +51,10 @@ export function App() {
   const [choosingLanguage, setChoosingLanguage] = useState(false)
   const [online, setOnline] = useState(navigator.onLine)
   const store = useCases()
-  const speech = useSpeech()
+  const [features, setFeatures] = useState(localCapabilities)
+  const [transcript, setTranscript] = useState<{ text: string; detected?: string | null }>()
+  const speech = useSpeech(features)
+  const assistant = useAssistant()
   const textInput = useRef<HTMLInputElement>(null)
   const languageInput = useRef<HTMLSelectElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
@@ -59,6 +66,13 @@ export function App() {
   const crop = record?.kind === 'crop' ? record : undefined
 
   useEffect(() => { voiceHandler.current = handle })
+
+  useEffect(() => {
+    if (!online) return
+    const controller = new AbortController()
+    void capabilities(AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])).then(setFeatures).catch(() => {})
+    return () => controller.abort()
+  }, [online])
 
   useEffect(() => {
     document.documentElement.lang = language
@@ -104,6 +118,8 @@ export function App() {
     setReview(undefined)
     setDeleting(undefined)
     setChoosingLanguage(false)
+    setTranscript(undefined)
+    assistant.reset()
     setView(next)
   }
 
@@ -262,7 +278,8 @@ export function App() {
         return
       }
     }
-    if (activeId) openCases()
+    if (view === 'document') openBank()
+    else if (activeId) openCases()
     else home()
   }
 
@@ -272,6 +289,8 @@ export function App() {
     setNotice('')
     setChoosingLanguage(false)
     setLanguage(next)
+    setTranscript(undefined)
+    assistant.reset()
     if (record && (view === 'bank' || view === 'guide') && record.language !== next) apply({ type: 'language', language: next })
     if (view === 'intake' && field) speak(local(next, proposed === undefined ? questions[field] : copy.confirmAnswer), next)
   }
@@ -374,6 +393,12 @@ export function App() {
         return
       }
     }
+    if (view === 'home' && features.questions && online && command !== 'help') {
+      setNotice('')
+      speech.stop()
+      void assistant.ask(raw.trim(), language, speak)
+      return
+    }
     if (command === 'crop') startCrop()
     else if (command === 'help') message('help')
     else if (command === 'bank') openBank(true)
@@ -385,10 +410,14 @@ export function App() {
     setTimeout(() => textInput.current?.focus(), 0)
   }
 
-  function mic() {
-    if (speech.state === 'listening' || speech.state === 'processing') { speech.stop(); return }
+  function mic(browserOnly = false) {
+    if (['listening', 'processing', 'micPreparing'].includes(speech.state)) { speech.interrupt(); return }
     setNotice('')
-    speech.listen(view === 'bank' && bankPhase === 'check' ? 'hi' : language, text => voiceHandler.current(text), showTyping)
+    setTranscript(undefined)
+    speech.listen(view === 'bank' && bankPhase === 'check' ? 'hi' : language, (heard, source, detected) => {
+      if (source === 'sarvam' || (view === 'home' && features.questions)) setTranscript({ text: heard, detected })
+      else voiceHandler.current(heard)
+    }, showTyping, browserOnly)
   }
 
   function deleteCase() {
@@ -400,20 +429,42 @@ export function App() {
     if (window.confirm(t('reloadCase'))) void sync(true)
   }
 
-  const listening = speech.state === 'listening' || speech.state === 'processing'
-  const micLabel = t(listening ? 'stop' : 'tap')
+  const listening = ['listening', 'processing', 'micPreparing'].includes(speech.state)
+  const micLabel = t(speech.state === 'listening' && speech.source === 'sarvam' ? 'finishRecording' : listening ? 'stop' : 'tap')
   const inlineAnswer = view === 'intake' && (field === 'state' || field === 'district') && proposed === undefined
-  const shouldType = typing || inlineAnswer
+  const shouldType = typing || inlineAnswer || (view === 'home' && !!assistant.result)
   const showStatus = store.status === 'saving' || store.status === 'pending' || store.status === 'conflict' || (store.status === 'syncError' && online)
-  const pageTitle = view === 'cases' ? t('cases') : view === 'bank' ? t('bank') : t('crop')
+  const pageTitle = view === 'cases' ? t('cases') : view === 'bank' ? t('bank') : view === 'document' ? t('liveDocument') : t('crop')
 
   const textForm = shouldType && <form className="text-form" onSubmit={event => {
     event.preventDefault()
+    if (assistant.pending) return
     handle(text)
   }}>
-    <input ref={textInput} aria-label={t('input')} placeholder={t('input')} value={text} onChange={event => setText(event.target.value)} maxLength={250} required />
-    <button type="submit" aria-label={t('send')} className="button primary"><Send size={19} /></button>
+    <input ref={textInput} aria-label={t('input')} placeholder={t('input')} value={text} onChange={event => setText(event.target.value)} maxLength={maxQuestion} required />
+    <button type="submit" aria-label={t('send')} className="button primary" disabled={!!assistant.pending}><Send size={19} /></button>
   </form>
+
+  const transcriptCard = transcript && <div className="transcript-card" role="group" aria-label={t('hearing')}>
+    <p className="hint">{t('hearing')}{transcript.detected === 'gu-IN' ? ' · ગુજરાતી' : transcript.detected === 'hi-IN' ? ' · हिन्दी' : ''}</p>
+    <p className="confirmed-value">{transcript.text}</p>
+    <div className="button-row">
+      <button className="button primary" onClick={() => {
+        setTranscript(undefined)
+        voiceHandler.current(transcript.text)
+      }}>{t('sendSpeech')}</button>
+      <button className="button secondary" onClick={() => {
+        setText(transcript.text)
+        setTranscript(undefined)
+        showTyping()
+      }}>{t('editSpeech')}</button>
+    </div>
+  </div>
+
+  const providerStatus = speech.source ? <span className="hint voice-provider">
+    {t(speech.source === 'sarvam' ? 'sarvamProvider' : 'browserProvider')}
+  </span> : null
+  const browserOption = speech.browserOption && <button className="text-button" onClick={() => mic(true)}>{t('useBrowserSpeech')}</button>
 
   return <>
     <div className="app-shell">
@@ -442,14 +493,28 @@ export function App() {
               {[...wave, ...wave.slice().reverse()].map((height, index) =>
                 <line key={index} x1={5 + index * 13.6} x2={5 + index * 13.6} y1={(112 - height) / 2} y2={(112 + height) / 2} />)}
             </svg>
-            <div className="mic-ring"><VoiceButton label={micLabel} large active={listening} onClick={mic} /></div>
+            <div className="mic-ring"><VoiceButton label={micLabel} large active={listening} onClick={() => mic()} disabled={!!assistant.pending} /></div>
           </div>
           <p className="voice-prompt" role="status">{t(speech.state === 'ready' ? 'tap' : speech.state)}</p>
-          <button className="text-button type-link" onClick={showTyping}>{t('typing')}</button>
+          {providerStatus}
+          {features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
+          {speech.state === 'listening' && speech.source === 'sarvam' && <p className="hint">{t('finishRecording')}</p>}
+          <div className="home-voice-actions">
+            <button className="text-button type-link" onClick={showTyping}>{t(assistant.result ? 'followUp' : 'typing')}</button>
+            {(speech.state === 'speaking' || speech.state === 'voicePreparing') && <button className="text-button" onClick={speech.stop}>{t('stop')}</button>}
+          </div>
+          {features.questions && (shouldType || transcript) && <p className="hint">
+            {t('aiDisclosure')}{features.playback && ` ${t('sarvamPlaybackDisclosure')}`}
+          </p>}
           {textForm}
+          {transcriptCard}
+          {browserOption}
           {(notice || speech.notice) && <p className="voice-feedback" role="status">{notice || (speech.notice && t(speech.notice))}</p>}
         </section>
 
+        <AssistantAnswer result={assistant.result} pending={assistant.pending} failure={assistant.failure} retryReady={assistant.retryReady}
+          t={t} replay={() => speech.repeat()} slower={() => speech.repeat(true)} startCrop={startCrop}
+          retry={question => void assistant.ask(question, language, speak)} />
         <div className="home-actions">
           <button className="home-tile" onClick={openCases}>
             <span className="tile-icon"><FolderOpen size={23} /></span><span><strong>{t('cases')}</strong><small>{t('casesDetail')}</small></span><ChevronRight className="tile-arrow" size={19} />
@@ -470,15 +535,20 @@ export function App() {
 
         {view !== 'cases' && <div className="voice-panel">
           <div className="voice-controls">
-            <VoiceButton label={micLabel} active={listening} onClick={mic} />
+            <VoiceButton label={micLabel} active={listening} onClick={() => mic()} />
             <strong role="status">{t(speech.state === 'ready' ? 'tap' : speech.state)}</strong>
+            {providerStatus}
             <div className="voice-tools">
-              {speech.state === 'speaking' && <button className="text-button" onClick={speech.stop}><Square size={15} />{t('stop')}</button>}
+              {(speech.state === 'speaking' || speech.state === 'voicePreparing') && <button className="text-button" onClick={speech.stop}><Square size={15} />{t('stop')}</button>}
               <button className="text-button" onClick={() => speech.repeat()}><Volume2 size={17} />{t('repeat')}</button>
               <button className="text-button" onClick={showTyping}>{t('typing')}</button>
             </div>
           </div>
+          {features.recognition && <p className="hint">{t('sarvamDisclosure')}</p>}
+          {speech.state === 'listening' && speech.source === 'sarvam' && <p className="hint">{t('finishRecording')}</p>}
           {!inlineAnswer && textForm}
+          {transcriptCard}
+          {browserOption}
           {(notice || speech.notice) && <p className="hint inline-notice" role="status">{notice || (speech.notice && t(speech.notice))}</p>}
         </div>}
 
@@ -516,6 +586,8 @@ export function App() {
             pause={openCases} review={review} setReview={step => { setReview(step); setDone(undefined) }} missing={missing}
             speak={speak} saved={!!activeId} confirmation={done?.version === crop.version} requestPrint={print} />
           : <div className="panel section-panel"><p>{t('syncError')}</p><button className="button secondary" onClick={openCases}>{t('cases')}</button></div>)}
+        {view === 'bank' && features.documents && !activeId && <button className="button secondary" onClick={() => navigate('document')}>{t('liveDocument')}</button>}
+        {view === 'document' && <LiveDocument key={language} language={language} online={online} cloudPlayback={features.playback} t={t} speak={speak} />}
         {view === 'bank' && <Bank phase={bankPhase} t={t} explain={explainBank} answer={checkBank}
           consent={allowed => consent(allowed, 'bank')} repeat={() => speak(`${explanation} ${copy.warning[1]}`, 'hi')} />}
       </main>}

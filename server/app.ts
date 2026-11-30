@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { createCase, mutation, WorkflowError } from '../shared/workflow.js'
 import { sessionKey } from './store.js'
 import type { openStore } from './store.js'
+import { assistantRoutes, configuredProviders } from './assistant.js'
+import type { Limits, Providers } from './assistant.js'
 
 const uuid = z.uuid()
 const tokenPattern = /^[a-f0-9]{64}$/
@@ -15,7 +17,12 @@ function token(req: Request) {
   return value && tokenPattern.test(value) ? value : undefined
 }
 
-export function makeApp(store: ReturnType<typeof openStore>, client?: string) {
+function ownerOf(req: Request) {
+  const session = token(req)
+  return session ? sessionKey(session) : undefined
+}
+
+export function makeApp(store: ReturnType<typeof openStore>, client?: string, providers: Providers = configuredProviders(), limits?: Partial<Limits>) {
   const app = express()
   app.disable('x-powered-by')
   app.use((_, res, next) => {
@@ -24,7 +31,7 @@ export function makeApp(store: ReturnType<typeof openStore>, client?: string) {
       'Referrer-Policy': 'no-referrer',
       'Permissions-Policy': 'microphone=(self), camera=(self)',
     })
-    if (client) res.set('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; img-src 'self' blob:; form-action 'self'")
+    if (client) res.set('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; img-src 'self' blob:; media-src 'self' blob:; form-action 'self'")
     next()
   })
   app.use('/api', (req, res, next) => {
@@ -38,7 +45,8 @@ export function makeApp(store: ReturnType<typeof openStore>, client?: string) {
     }
     next()
   })
-  app.use('/api', express.json({ limit: '12kb' }))
+  app.use('/api', express.json({ limit: '20kb', inflate: false }))
+  app.use('/api', assistantRoutes(store, ownerOf, providers, limits))
 
   app.get('/api/cases', (req, res) => {
     const previous = token(req)
@@ -56,8 +64,7 @@ export function makeApp(store: ReturnType<typeof openStore>, client?: string) {
       res.status(400).json({ error: 'invalid_id' })
       return
     }
-    const session = token(req)
-    const owner = session ? sessionKey(session) : undefined
+    const owner = ownerOf(req)
     if (!owner || req.get('X-Jan-Session') !== sessionKey(owner)) {
       res.status(401).json({ error: 'session_required' })
       return
@@ -107,6 +114,7 @@ export function makeApp(store: ReturnType<typeof openStore>, client?: string) {
     if (res.headersSent) { next(error); return }
     if (error instanceof WorkflowError) res.status(409).json({ error: error.code })
     else if (error.status === 413) res.status(413).json({ error: 'request_too_large' })
+    else if (error.status === 415) res.status(415).json({ error: 'unsupported_content_type' })
     else if (error.status === 400) res.status(400).json({ error: 'invalid_json' })
     else {
       console.error('Request failed', error instanceof Error ? error.name : 'Unknown')

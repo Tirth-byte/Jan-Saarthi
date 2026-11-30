@@ -6,10 +6,12 @@ export default defineConfig({
   fullyParallel: true,
   workers: 2,
   use: { baseURL: 'http://localhost:3179', trace: 'retain-on-failure' },
-  projects: [{ name: 'Chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [{ name: 'Chromium', use: {
+    ...devices['Desktop Chrome'],
+    launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] },
+  } }],
   webServer: {
-    command: 'npm run build && npm start',
-    env: { NODE_ENV: 'production', PORT: '3179', DB_PATH: ':memory:' },
+    command: 'npm run build && tsx tests/browser-server.ts',
     url: 'http://localhost:3179',
     timeout: 35_000,
   },
